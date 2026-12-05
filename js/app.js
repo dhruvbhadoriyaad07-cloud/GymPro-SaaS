@@ -1727,8 +1727,8 @@
                   <div class="w-10 h-10 rounded-xl bg-orange-50 border border-orange-200/60 flex items-center justify-center text-orange-500">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
                   </div>
-                  <p class="font-medium text-slate-700">No members checked in yet today</p>
-                  <p class="text-xs text-slate-500">When members scan the entrance QR code, they will appear here in real-time</p>
+                  <p class="font-medium text-slate-700">No one has checked in yet today</p>
+                  <p class="text-xs text-slate-500">Members appear here automatically when they scan the gym QR code or check in at the desk</p>
                 </div>
               </td>
             </tr>
@@ -1824,8 +1824,8 @@
               <div class="w-10 h-10 mx-auto rounded-xl bg-orange-50 border border-orange-200/60 flex items-center justify-center text-orange-500 mb-2">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
               </div>
-              <p class="font-medium text-slate-700 text-sm">No members checked in yet today</p>
-              <p class="text-xs text-slate-500 mt-0.5">When members scan the entrance QR code, they will appear here in real-time</p>
+              <p class="font-medium text-slate-700 text-sm">No one has checked in yet today</p>
+              <p class="text-xs text-slate-500 mt-0.5">Members appear here automatically when they scan the gym QR code or check in at the desk</p>
             </div>
           `;
         } else {
@@ -1939,7 +1939,7 @@
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
                   </div>
                   <p class="font-medium text-slate-700">All active members have checked in today! 🎉</p>
-                  <p class="text-xs text-slate-500">Every active gym member is verified present on the floor</p>
+                  <p class="text-xs text-slate-500">Every active member has come in today</p>
                 </div>
               </td>
             </tr>
@@ -2000,7 +2000,7 @@
                     <button type="button"
                       onclick="window.markMemberPresent('${safeDocId}')"
                       class="btn-mark-present inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-xl border transition-all duration-200 active:scale-95 cursor-pointer"
-                      title="Manually mark ${safeName} present">
+                      title="Mark ${safeName} present">
                       <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
                       </svg>
@@ -2023,7 +2023,7 @@
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
               </div>
               <p class="font-medium text-slate-700 text-sm">All active members have checked in today! 🎉</p>
-              <p class="text-xs text-slate-500 mt-0.5">Every active gym member is verified present on the floor</p>
+              <p class="text-xs text-slate-500 mt-0.5">Every active member has come in today</p>
             </div>
           `;
         } else {
@@ -2099,7 +2099,7 @@
                   <button type="button"
                     onclick="window.markMemberPresent('${safeDocId}')"
                     class="btn-mark-present inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold rounded-xl border transition-all duration-200 active:scale-95 cursor-pointer"
-                    title="Manually mark ${safeName} present">
+                    title="Mark ${safeName} present">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
                       <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
                     </svg>
@@ -4445,13 +4445,13 @@
 
       if (saveBtn) saveBtn.disabled = true;
       if (saveBtnText) saveBtnText.textContent = "Saving...";
-      if (statusText) statusText.textContent = "Converting image to Base64...";
+      if (statusText) statusText.textContent = "Preparing photo...";
 
       let photoBase64 = gymProfile.photoBase64 || gymProfile.photoUrl || '';
 
       // Convert selected file to Base64 data string directly via FileReader
       if (selectedPhotoFile) {
-        if (saveBtnText) saveBtnText.textContent = "Processing Base64...";
+        if (saveBtnText) saveBtnText.textContent = "Saving...";
         try {
           photoBase64 = selectedPhotoFile._base64 || await readFileAsBase64(selectedPhotoFile);
         } catch (readErr) {
@@ -4476,7 +4476,7 @@
 
       try {
         if (isFirebaseLive && db) {
-          if (saveBtnText) saveBtnText.textContent = "Saving to Firestore...";
+          if (saveBtnText) saveBtnText.textContent = "Saving...";
           await setDoc(doc(db, "gymSettings", "profile"), {
             ...updatedData,
             updatedAt: serverTimestamp()
@@ -4485,9 +4485,9 @@
 
         updateGymProfileState(updatedData);
         selectedPhotoFile = null;
-        showToast(`Gym Profile saved! "${gymName}" (${adminName}) synced with Base64 photo.`, "success");
+        showToast(`Gym settings saved for "${gymName}".`, "success");
         if (statusText) {
-          statusText.textContent = `Saved! Profile & WhatsApp (+91 ${cleanPhone}) active.`;
+          statusText.textContent = `Saved! WhatsApp (+91 ${cleanPhone}) ready.`;
           setTimeout(() => { if (statusText) statusText.textContent = ''; }, 4000);
         }
       } catch (err) {
@@ -7442,10 +7442,10 @@
             const safeJsDocId = escapeRepJsArg(item.docId || item.memberId || '');
             const dueAmtNum = Number(item.dueAmount) || 0;
 
-            let metaText = '';
+            let metaHtml = '';
             if (activeTab === 'unpaid') {
               const visitsWord = item.unpaidVisits === 1 ? 'unpaid visit' : 'unpaid visits';
-              metaText = `${item.memberId} · ${item.unpaidVisits} ${visitsWord} · ${item.isExpiredLabel || 'Expired'}`;
+              metaHtml = `<p class="text-xs text-slate-500 font-medium leading-snug mt-0.5 break-words">${escapeRepHtml(item.memberId)} · ${item.unpaidVisits} ${visitsWord} · ${escapeRepHtml(item.isExpiredLabel || 'Expired')}</p>`;
             } else {
               let expMeta = 'Unpaid Plan';
               if (item.daysLeft !== -9999) {
@@ -7458,11 +7458,16 @@
               } else if (item.isExpiredByDate) {
                 expMeta = 'Expired';
               }
-              metaText = `${item.memberId} · ${expMeta} · ₹${dueAmtNum.toLocaleString('en-IN')} Due`;
+              metaHtml = `
+                <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 mt-1 text-xs leading-snug">
+                  <span class="text-slate-500 font-medium">${escapeRepHtml(item.memberId)} · ${escapeRepHtml(expMeta)}</span>
+                  <span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200/80 text-[11px] font-bold whitespace-nowrap">₹${dueAmtNum.toLocaleString('en-IN')} Due</span>
+                </div>
+              `;
             }
 
             return `
-              <div class="py-3 flex items-center justify-between gap-2.5">
+              <div class="rep-due-row py-3 flex items-center justify-between gap-2.5">
                 <div class="flex items-center gap-2.5 min-w-0 flex-1">
                   <div class="w-9 h-9 rounded-full flex items-center justify-center text-white text-xs font-black shrink-0 shadow-xs"
                     style="background: ${avatarColor}; color: #fff;">
@@ -7470,7 +7475,7 @@
                   </div>
                   <div class="min-w-0 flex-1">
                     <p class="font-bold text-sm text-slate-900 truncate leading-tight">${escapeRepHtml(name)}</p>
-                    <p class="text-xs text-slate-500 font-medium truncate mt-0.5">${escapeRepHtml(metaText)}</p>
+                    ${metaHtml}
                   </div>
                 </div>
                 <div class="rep-no-print flex items-center gap-1.5 shrink-0">

@@ -456,19 +456,19 @@
     ══════════════════════════════════════ -->
           <div id="charts-section" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <!-- Revenue Chart Card -->
-            <div class="bg-white border border-[#E3E8F1] rounded-2xl p-6 shadow-sm flex flex-col justify-between">
-              <div class="flex items-center justify-between mb-3">
-                <div class="flex items-center gap-2">
+            <div class="bg-white border border-[#E3E8F1] rounded-2xl p-4 sm:p-6 shadow-sm flex flex-col justify-between min-w-0">
+              <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 mb-3">
+                <div class="flex items-center gap-2 min-w-0">
                   <span id="weekly-chart-indicator"
-                    class="w-2 h-5 bg-[#12B76A] rounded-full inline-block transition-colors"></span>
-                  <div>
-                    <h2 class="text-base font-bold text-slate-900 font-sans">This week</h2>
-                    <p class="text-xs text-slate-400 mt-0.5 font-sans" id="weekly-chart-subtitle">Total revenue: <span
+                    class="w-2 h-5 bg-[#12B76A] rounded-full inline-block shrink-0 transition-colors"></span>
+                  <div class="min-w-0">
+                    <h2 class="text-base font-bold text-slate-900 font-sans whitespace-nowrap">This week</h2>
+                    <p class="text-xs text-slate-400 mt-0.5 font-sans whitespace-nowrap truncate" id="weekly-chart-subtitle">Total revenue: <span
                         class="font-bold text-slate-800" id="weekly-chart-total">₹0</span></p>
                   </div>
                 </div>
                 <div id="weekly-chart-toggles"
-                  class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs font-semibold text-slate-600">
+                  class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs font-semibold text-slate-600 w-full sm:w-auto shrink-0">
                   <button type="button" data-weekly-mode="revenue"
                     class="weekly-mode-btn bg-white px-2.5 py-1 rounded-lg shadow-xs text-slate-900 transition-all cursor-pointer font-semibold">Revenue</button>
                   <button type="button" data-weekly-mode="check-ins"
@@ -706,12 +706,12 @@
                         <span
                           class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500 shadow-[0_0_8px_#10B981]"></span>
                       </span>
-                      Live Real-Time
+                      Live
                     </span>
                   </div>
                   <p class="text-xs sm:text-sm text-slate-500 font-medium mt-1 flex items-center gap-1.5"
                     id="today-attendance-subtitle">
-                    <span>Instant entrance QR & NFC check-ins</span>
+                    <span>Members check in using the gym QR code or desk</span>
                   </p>
                 </div>
               </div>
@@ -789,7 +789,7 @@
                       class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                     <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-400"></span>
                   </span>
-                  Verified check-ins today
+                  Checked in today
                 </span>
                 <span
                   class="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider"
@@ -823,8 +823,8 @@
 
               <div
                 class="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] sm:text-xs text-slate-500 font-medium">
-                <span class="truncate"><span class="sm:hidden">Pending</span><span class="hidden sm:inline">Yet to check
-                    in today</span></span>
+                <span class="truncate"><span class="sm:hidden">Pending</span><span class="hidden sm:inline">Yet to come
+                    today</span></span>
                 <span
                   class="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full whitespace-nowrap shrink-0">
                   Absent
@@ -883,7 +883,7 @@
                 </div>
                 <div>
                   <h2 class="text-base sm:text-lg font-black text-slate-900 font-sans tracking-tight">Present Today</h2>
-                  <p class="text-xs text-slate-500 font-medium">Verified entrance check-ins recorded today</p>
+                  <p class="text-xs text-slate-500 font-medium">Members who checked in today</p>
                 </div>
               </div>
 
@@ -910,8 +910,8 @@
                 </thead>
                 <tbody id="today-attendance-body" class="divide-y divide-slate-100">
                   <tr>
-                    <td colspan="4" class="py-10 text-center text-sm text-slate-400 font-mono">
-                      Listening for real-time check-ins...
+                    <td colspan="4" class="py-10 text-center text-sm text-slate-400">
+                      Waiting for today's check-ins...
                     </td>
                   </tr>
                 </tbody>
@@ -948,7 +948,7 @@
                       0
                     </span>
                   </div>
-                  <p class="text-xs text-slate-500 font-medium mt-0.5">Active members who have not checked in today</p>
+                  <p class="text-xs text-slate-500 font-medium mt-0.5">Active members who haven't come in today</p>
                 </div>
               </div>
 
@@ -978,8 +978,8 @@
                   </thead>
                   <tbody id="not-yet-attendance-body" class="divide-y divide-slate-100">
                     <tr>
-                      <td colspan="4" class="py-10 text-center text-sm text-slate-400 font-mono">
-                        Loading absent active members...
+                      <td colspan="4" class="py-10 text-center text-sm text-slate-400">
+                        Loading member list...
                       </td>
                     </tr>
                   </tbody>
@@ -1320,7 +1320,7 @@
                   <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M12 4v16m8-8H4" />
                   </svg>
-                  <span>+ New Plan</span>
+                  <span>New Plan</span>
                 </button>
               </div>
             </div>
@@ -1387,15 +1387,15 @@
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
 
             <!-- Card 1 (Emerald Green Gradient): Fees Received -->
-            <div class="relative overflow-hidden rounded-2xl p-4 sm:p-5 text-white shadow-md shadow-emerald-500/20"
+            <div class="relative overflow-hidden rounded-2xl p-4 sm:p-5 text-white shadow-md shadow-emerald-500/20 min-w-0"
               style="background: linear-gradient(135deg, #1FCB7C, #0B9A55);">
               <div class="flex items-start justify-between gap-3">
-                <div class="min-w-0">
+                <div class="min-w-0 flex-1">
                   <span class="block text-[11px] font-bold uppercase tracking-wider text-white/90">FEES RECEIVED</span>
                   <div class="flex items-baseline gap-2 mt-2 flex-wrap">
                     <span id="rep-kpi-collected"
-                      class="font-display italic font-bold text-3xl sm:text-4xl leading-none tracking-tight text-white">₹0</span>
-                    <span class="text-xs font-semibold text-white/85">This Month</span>
+                      class="inline-block max-w-full break-words pr-1 font-display italic font-bold text-3xl sm:text-4xl leading-tight tracking-tight text-white">₹0</span>
+                    <span class="text-xs font-semibold text-white/85 whitespace-nowrap">This Month</span>
                   </div>
                 </div>
                 <div class="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
@@ -1411,19 +1411,19 @@
                 <div id="rep-bar-card" class="h-full bg-teal-100/80 transition-all duration-300" style="width: 0%"
                   title="Card 0%"></div>
               </div>
-              <p id="rep-kpi-mode-split" class="text-xs font-semibold text-white/90 mt-2.5 truncate">Cash: ₹0 · UPI: ₹0
+              <p id="rep-kpi-mode-split" class="text-xs font-semibold text-white/90 mt-2.5 break-words leading-snug">Cash: ₹0 · UPI: ₹0
                 · Card: ₹0</p>
             </div>
 
             <!-- Card 2 (Rose/Red Gradient): Pending Fees -->
-            <div class="relative overflow-hidden rounded-2xl p-4 sm:p-5 text-white shadow-md shadow-rose-500/20"
+            <div class="relative overflow-hidden rounded-2xl p-4 sm:p-5 text-white shadow-md shadow-rose-500/20 min-w-0"
               style="background: linear-gradient(135deg, #FF5A65, #E02438);">
               <div class="flex items-start justify-between gap-3">
-                <div class="min-w-0">
+                <div class="min-w-0 flex-1">
                   <span class="block text-[11px] font-bold uppercase tracking-wider text-white/90">PENDING FEES</span>
                   <div class="mt-2">
                     <span id="rep-kpi-dues"
-                      class="font-display italic font-bold text-3xl sm:text-4xl leading-none tracking-tight text-white">₹0</span>
+                      class="inline-block max-w-full break-words pr-1 font-display italic font-bold text-3xl sm:text-4xl leading-tight tracking-tight text-white">₹0</span>
                   </div>
                 </div>
                 <div class="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
@@ -1441,15 +1441,15 @@
             </div>
 
             <!-- Card 3 (Blue/Indigo Gradient): Next 30 Days Fees -->
-            <div class="relative overflow-hidden rounded-2xl p-4 sm:p-5 text-white shadow-md shadow-blue-500/20"
+            <div class="relative overflow-hidden rounded-2xl p-4 sm:p-5 text-white shadow-md shadow-blue-500/20 min-w-0"
               style="background: linear-gradient(135deg, #4C86FF, #1E4FD8);">
               <div class="flex items-start justify-between gap-3">
-                <div class="min-w-0">
+                <div class="min-w-0 flex-1">
                   <span class="block text-[11px] font-bold uppercase tracking-wider text-white/90">NEXT 30 DAYS
                     FEES</span>
                   <div class="mt-2">
                     <span id="rep-kpi-forecast"
-                      class="font-display italic font-bold text-3xl sm:text-4xl leading-none tracking-tight text-white">₹0</span>
+                      class="inline-block max-w-full break-words pr-1 font-display italic font-bold text-3xl sm:text-4xl leading-tight tracking-tight text-white">₹0</span>
                   </div>
                 </div>
                 <div class="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
@@ -1507,7 +1507,7 @@
                       class="text-2xl font-black text-slate-900 font-display italic">₹0</span>
                     <span class="text-xs font-medium text-slate-500">Collected</span>
                   </div>
-                  <p id="rep-morning-split" class="text-xs text-slate-500 font-medium mt-1 truncate">Cash ₹0 · UPI ₹0
+                  <p id="rep-morning-split" class="text-xs text-slate-500 font-medium mt-1 break-words leading-snug">Cash ₹0 · UPI ₹0
                   </p>
                   <div class="flex items-center gap-1.5 mt-2.5 pt-2 border-t border-slate-200/70">
                     <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
@@ -1532,7 +1532,7 @@
                       class="text-2xl font-black text-slate-900 font-display italic">₹0</span>
                     <span class="text-xs font-medium text-slate-500">Collected</span>
                   </div>
-                  <p id="rep-evening-split" class="text-xs text-slate-500 font-medium mt-1 truncate">Cash ₹0 · UPI ₹0
+                  <p id="rep-evening-split" class="text-xs text-slate-500 font-medium mt-1 break-words leading-snug">Cash ₹0 · UPI ₹0
                   </p>
                   <div class="flex items-center gap-1.5 mt-2.5 pt-2 border-t border-slate-200/70">
                     <span class="w-2 h-2 rounded-full bg-indigo-500 shrink-0"></span>
@@ -1592,28 +1592,21 @@
         <div id="settings-view" class="hidden space-y-6">
 
           <!-- Gym Profile Card -->
-          <div class="card"
+          <div class="card settings-card"
             style="border-radius: 28px; padding: 28px 32px; background: #fff; border: 1px solid #E3E8F1; box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.04);">
 
-            <!-- Top Header: Icon + Title + Cloud Sync status -->
+            <!-- Top Header: Icon + Title -->
             <div
               style="display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; flex-wrap: wrap;">
               <div style="display: flex; align-items: center; gap: 16px;">
                 <div
-                  class="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white text-xl shadow-md shadow-blue-500/25">
+                  class="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white text-xl shadow-md shadow-blue-500/25 shrink-0">
                   ⚙️
                 </div>
                 <div>
-                  <div style="display: flex; align-items: center; gap: 10px;">
-                    <h2 class="text-xl font-black text-gray-900 tracking-tight font-sans">Gym Profile</h2>
-                    <span
-                      class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                      <span>gymSettings / profile</span>
-                    </span>
-                  </div>
-                  <p class="text-xs text-gray-400 mt-1 font-sans">
-                    Configure your gym details and administrator WhatsApp notification endpoints.
+                  <h2 class="text-xl font-black text-gray-900 tracking-tight font-sans">Gym Profile</h2>
+                  <p class="text-xs text-slate-500 mt-1 font-sans">
+                    Update your gym details, logo, and WhatsApp report settings.
                   </p>
                 </div>
               </div>
@@ -1623,7 +1616,7 @@
             <form id="gymProfileForm" onsubmit="event.preventDefault(); window.saveGymProfileSettings();"
               class="space-y-6 max-w-2xl">
               <!-- Profile Photo / Gym Logo Upload Block -->
-              <div class="p-4 bg-slate-50 border border-slate-200/80 rounded-2xl flex items-center gap-5">
+              <div class="p-4 bg-slate-50 border border-slate-200/80 rounded-2xl flex items-center gap-4 sm:gap-5">
                 <div
                   class="relative w-20 h-20 rounded-2xl bg-white border-2 border-dashed border-slate-300 hover:border-blue-500 flex items-center justify-center overflow-hidden shrink-0 group transition-all shadow-sm cursor-pointer"
                   onclick="document.getElementById('settings-photo-file-input').click()"
@@ -1644,9 +1637,9 @@
                 </div>
 
                 <div class="flex-1 min-w-0">
-                  <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700">Profile Photo / Gym Logo</h4>
-                  <p class="text-xs text-slate-400 mt-0.5">Upload a gym logo or owner avatar. Dynamically syncs with the
-                    sidebar and topbar.</p>
+                  <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700">Gym Logo / Photo</h4>
+                  <p class="text-xs text-slate-500 mt-0.5">Add your gym logo or photo. It appears in the menu and on
+                    printed posters.</p>
                   <div class="flex items-center gap-2.5 mt-2.5 flex-wrap">
                     <input type="file" id="settings-photo-file-input" accept="image/*" class="hidden"
                       onchange="window.handleSettingsPhotoSelected(event)">
@@ -1663,7 +1656,7 @@
                       <span>Remove</span>
                     </button>
                     <span id="settings-photo-filename"
-                      class="text-[11px] text-slate-500 font-mono truncate max-w-[200px]"></span>
+                      class="text-[11px] text-slate-500 truncate max-w-[160px] sm:max-w-[200px]"></span>
                   </div>
                 </div>
               </div>
@@ -1696,10 +1689,10 @@
               <!-- Owner WhatsApp Number -->
               <div>
                 <label for="settings-owner-whatsapp"
-                  class="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5 flex items-center justify-between">
-                  <span>Owner WhatsApp Number (for daily reports)</span>
-                  <span class="text-xs text-emerald-600 lowercase font-medium tracking-normal">Direct WhatsApp
-                    Destination</span>
+                  class="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5 flex items-center justify-between gap-2 flex-wrap">
+                  <span>Owner WhatsApp Number</span>
+                  <span class="text-xs text-emerald-600 normal-case font-medium tracking-normal">For daily
+                    reports</span>
                 </label>
                 <div class="relative">
                   <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
@@ -1714,33 +1707,28 @@
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                       d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
                   </svg>
-                  <span>The <strong>"📊 Send Daily Report to Owner"</strong> button on the dashboard will directly
-                    target this phone number.</span>
+                  <span>Daily owner summary reports from the dashboard are sent to this WhatsApp number.</span>
                 </p>
               </div>
 
-              <!-- WhatsApp Automation Controls -->
+              <!-- WhatsApp Messages -->
               <div class="p-4 bg-slate-50 border border-slate-200/80 rounded-2xl space-y-3">
                 <div class="flex items-center justify-between">
-                  <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700">WhatsApp Automation Controls
-                  </h4>
-                  <span
-                    class="text-[11px] font-medium text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">Anti-Spam
-                    / Fast Bulk Entry</span>
+                  <h4 class="text-xs font-bold uppercase tracking-wider text-slate-700">WhatsApp Messages</h4>
                 </div>
 
                 <div class="space-y-3 pt-1">
                   <!-- Checkbox 1: Auto-Receipts -->
                   <label class="flex items-start gap-3 cursor-pointer group select-none">
                     <input type="checkbox" id="settings-auto-receipts" name="autoReceiptsEnabled" checked
-                      class="w-4 h-4 mt-0.5 text-blue-600 rounded border-gray-300 focus:ring-blue-500 cursor-pointer">
-                    <div class="flex-1">
+                      class="mt-0.5 border border-slate-300 bg-white rounded focus:ring-blue-500 cursor-pointer">
+                    <div class="flex-1 min-w-0">
                       <span class="text-xs font-semibold text-gray-800 group-hover:text-blue-600 transition-colors">
-                        Enable Auto-Receipts on WhatsApp after check-ins/renewals
+                        Send WhatsApp receipt after payment
                       </span>
-                      <p class="text-[11px] text-gray-500 mt-0.5">
-                        Automatically opens a WhatsApp tab with the VIP receipt when a member is added or renewed. Turn
-                        off during bulk entries to prevent unwanted browser redirects.
+                      <p class="text-[11px] text-gray-500 mt-0.5 leading-relaxed">
+                        Opens WhatsApp with the member's receipt automatically after a new admission or renewal. Turn
+                        this off when adding many members at once.
                       </p>
                     </div>
                   </label>
@@ -1748,14 +1736,13 @@
                   <!-- Checkbox 2: Daily Reports -->
                   <label class="flex items-start gap-3 cursor-pointer group select-none">
                     <input type="checkbox" id="settings-daily-reports" name="dailyReportsEnabled" checked
-                      class="w-4 h-4 mt-0.5 text-emerald-600 rounded border-gray-300 focus:ring-emerald-500 cursor-pointer">
-                    <div class="flex-1">
+                      class="mt-0.5 border border-slate-300 bg-white rounded focus:ring-emerald-500 cursor-pointer">
+                    <div class="flex-1 min-w-0">
                       <span class="text-xs font-semibold text-gray-800 group-hover:text-emerald-600 transition-colors">
-                        Enable Daily WhatsApp Reports
+                        Enable daily WhatsApp summary
                       </span>
-                      <p class="text-[11px] text-gray-500 mt-0.5">
-                        Controls whether the "📊 Send Daily Report to Owner" button generates and launches the WhatsApp
-                        hissab summary.
+                      <p class="text-[11px] text-gray-500 mt-0.5 leading-relaxed">
+                        Lets you send today's total collection and new member summary to the owner's WhatsApp.
                       </p>
                     </div>
                   </label>
@@ -1763,20 +1750,20 @@
               </div>
 
               <!-- Buttons & Status -->
-              <div class="pt-4 border-t border-gray-100 flex items-center justify-between gap-3 flex-wrap">
-                <div class="flex items-center gap-2">
+              <div class="pt-4 border-t border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div class="flex flex-nowrap items-center gap-2 w-full sm:w-auto">
                   <button type="submit" id="btn-save-gym-profile"
-                    class="inline-flex items-center gap-2 px-6 py-2.5 text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 rounded-xl shadow-md shadow-blue-500/25 active:scale-95 transition-all cursor-pointer">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    class="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-6 py-2.5 text-xs font-bold whitespace-nowrap text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 rounded-xl shadow-md shadow-blue-500/25 active:scale-95 transition-all cursor-pointer min-w-0">
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
                     </svg>
                     <span id="btn-save-gym-profile-text">Save Settings</span>
                   </button>
                   <button type="button" onclick="window.sendDailyReportToOwner()"
-                    class="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl transition-all cursor-pointer active:scale-95"
-                    title="Send today's test report to configured number">
-                    <span>📊</span>
-                    <span>Test Report Now</span>
+                    class="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2.5 text-xs font-bold whitespace-nowrap text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl transition-all cursor-pointer active:scale-95 min-w-0"
+                    title="Send today's test report to your WhatsApp number">
+                    <span class="shrink-0">📊</span>
+                    <span>Test Report</span>
                   </button>
                 </div>
                 <p id="settings-save-status" class="text-xs font-medium text-emerald-600 font-sans"></p>
