@@ -3,634 +3,1072 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Gym Self Check-in</title>
+  <title>GymPro Fitness · Member Check-In</title>
+
+  <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Barlow Condensed (Italic Bold for headings/numbers) & Figtree (Body text) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@1,700;1,800;1,900&family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Figtree', 'system-ui', '-apple-system', 'sans-serif'],
+            display: ['"Barlow Condensed"', 'sans-serif']
+          },
+          colors: {
+            brand: {
+              orange: '#FF6A1F',
+              start: '#FF8A3D',
+              end: '#F04A00'
+            }
+          }
+        }
+      }
+    };
+  </script>
+
   <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
-
-    * { font-family: 'Inter', sans-serif; }
-
-    body {
-      background: radial-gradient(ellipse at top, #1e1b4b 0%, #0f172a 50%, #020617 100%);
-      min-height: 100dvh;
+    * {
+      font-family: 'Figtree', system-ui, -apple-system, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .font-display {
+      font-family: 'Barlow Condensed', sans-serif;
     }
 
-    /* ── Tick animation ── */
-    .tick-circle {
-      stroke-dasharray: 166;
-      stroke-dashoffset: 166;
-      animation: dash 0.8s cubic-bezier(0.65, 0, 0.45, 1) 0.3s forwards;
+    /* Crisp SVG checkmark stroke draw animation */
+    @keyframes checkStroke {
+      0% { stroke-dashoffset: 48; }
+      100% { stroke-dashoffset: 0; }
     }
-    .tick-check {
+    .animate-check {
       stroke-dasharray: 48;
       stroke-dashoffset: 48;
-      animation: dash 0.4s cubic-bezier(0.65, 0, 0.45, 1) 0.9s forwards;
-    }
-    @keyframes dash {
-      to { stroke-dashoffset: 0; }
+      animation: checkStroke 0.45s ease-out 0.15s forwards;
     }
 
-    /* ── Pulse ring ── */
-    .pulse-ring {
-      animation: pulse-ring 2s ease-out infinite;
+    @keyframes scaleIn {
+      0% { transform: scale(0.96); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
     }
-    @keyframes pulse-ring {
-      0%   { transform: scale(0.9); opacity: 0.7; }
-      70%  { transform: scale(1.4); opacity: 0; }
-      100% { transform: scale(0.9); opacity: 0; }
+    .animate-scale-in {
+      animation: scaleIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     }
 
-    /* ── Slide-up ── */
-    .slide-up {
-      animation: slideUp 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    /* Orange gradient button utility matching index.html */
+    .btn-orange-gradient {
+      background: linear-gradient(135deg, #FF8A3D 0%, #FF6A1F 50%, #F04A00 100%);
+      color: #ffffff;
+      transition: all 0.2s ease;
     }
-    @keyframes slideUp {
-      from { opacity: 0; transform: translateY(24px); }
-      to   { opacity: 1; transform: translateY(0); }
+    .btn-orange-gradient:hover {
+      opacity: 0.96;
+      transform: translateY(-1px);
     }
-
-    /* ── Fade in ── */
-    .fade-in {
-      animation: fadeIn 0.4s ease forwards;
-    }
-    @keyframes fadeIn {
-      from { opacity: 0; }
-      to   { opacity: 1; }
+    .btn-orange-gradient:active {
+      transform: scale(0.98);
     }
 
-    /* ── Shake for errors ── */
-    .shake {
-      animation: shake 0.4s ease;
-    }
-    @keyframes shake {
-      0%, 100% { transform: translateX(0); }
-      20%       { transform: translateX(-8px); }
-      40%       { transform: translateX(8px); }
-      60%       { transform: translateX(-5px); }
-      80%       { transform: translateX(5px); }
-    }
-
-    /* ── Input glow ── */
-    input:focus {
-      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.25);
-    }
-
-    /* ── Spinner ── */
-    .spinner {
-      border: 3px solid rgba(255,255,255,0.2);
-      border-top-color: #fff;
-      border-radius: 50%;
-      width: 22px;
-      height: 22px;
-      animation: spin 0.7s linear infinite;
-    }
-    @keyframes spin {
-      to { transform: rotate(360deg); }
+    /* Custom scrollbar and smooth transitions */
+    input[type=number]::-webkit-inner-spin-button, 
+    input[type=number]::-webkit-outer-spin-button { 
+      -webkit-appearance: none; 
+      margin: 0; 
     }
   </style>
 </head>
+<body class="bg-[#F1F4F9] text-slate-900 font-sans min-h-[100dvh] flex flex-col justify-between p-4 sm:p-6 antialiased selection:bg-orange-500 selection:text-white">
 
-<body class="flex items-center justify-center min-h-dvh p-4">
-
-  <!-- ═══════════════════════════════════════
-       MAIN CARD
-  ═══════════════════════════════════════ -->
-  <div class="w-full max-w-sm">
-
-    <!-- Logo / Brand -->
-    <div class="text-center mb-8 fade-in">
-      <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 shadow-xl shadow-indigo-900/40 mb-4">
-        <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-            d="M13 10V3L4 14h7v7l9-11h-7z"/>
+  <!-- ════════════════════════════════════════════════════════
+       1. DYNAMIC GYM HEADER & BRAND
+  ════════════════════════════════════════════════════════ -->
+  <header class="w-full max-w-md mx-auto pt-2 pb-4">
+    <div class="flex items-center gap-3">
+      <!-- Gym Logo Container (Dynamic photoBase64 or orange lightning icon) -->
+      <div id="gym-header-logo" class="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-[#FF8A3D] via-[#FF6A1F] to-[#F04A00] flex items-center justify-center text-white shadow-md shadow-orange-500/20 shrink-0 overflow-hidden">
+        <svg class="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 10V3L4 14h7v7l9-11h-7z" />
         </svg>
       </div>
-      <h1 class="text-2xl font-extrabold text-white tracking-tight">GymPro</h1>
-      <p class="text-slate-400 text-sm mt-1">Member Self Check-in</p>
-    </div>
 
-    <!-- ── STATE 1: Phone Entry ── -->
-    <div id="state-phone" class="hidden">
-      <div class="bg-slate-900/80 backdrop-blur-sm border border-slate-800 rounded-3xl p-7 shadow-2xl slide-up">
-        <div class="text-center mb-6">
-          <div class="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 mb-3">
-            <svg class="w-6 h-6 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"/>
-            </svg>
-          </div>
-          <h2 class="text-lg font-bold text-white">Welcome!</h2>
-          <p class="text-slate-400 text-sm mt-1">Enter your registered phone number to check in</p>
+      <!-- Gym Title & Live Real-Time Pill -->
+      <div class="min-w-0 flex-1">
+        <h1 id="gym-header-name" class="font-display font-bold italic text-2xl sm:text-3xl text-[#0F172A] tracking-tight leading-tight truncate">
+          GymPro Fitness
+        </h1>
+        <div class="flex items-center flex-wrap gap-2 mt-1">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+            LIVE CHECK-IN
+          </span>
+          <span class="text-xs text-slate-300 font-medium">•</span>
+          <span id="gym-header-date" class="text-xs text-[#64708A] font-medium"></span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ════════════════════════════════════════════════════════
+       2. MAIN CARD: MULTI-VIEW CHECK-IN CONTROLLER
+  ════════════════════════════════════════════════════════ -->
+  <main class="w-full max-w-md mx-auto my-auto py-2">
+    <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xl shadow-slate-200/60 p-6 sm:p-8 backdrop-blur-sm transition-all duration-300">
+
+      <!-- ──────────────────────────────────────────────────────────
+           VIEW 1: FIRST VISIT / NEW PHONE ENTRY FORM
+      ────────────────────────────────────────────────────────── -->
+      <div id="view-first-time" class="space-y-6">
+        <div class="text-center sm:text-left">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-orange-50 text-orange-600 border border-orange-200/60 mb-2">
+            Entrance Check-In
+          </span>
+          <h2 class="text-2xl sm:text-3xl font-display font-bold italic text-[#0F172A] tracking-tight">
+            Member Entrance
+          </h2>
+          <p class="text-sm text-[#64708A] mt-1">
+            Enter your 10-digit mobile number to record today's attendance.
+          </p>
         </div>
 
-        <form id="phone-form" onsubmit="handlePhoneSubmit(event)" class="space-y-4">
-          <!-- Phone input -->
+        <form id="phone-form" onsubmit="handlePhoneSubmit(event)" class="space-y-5">
+          <!-- Indian Mobile Number Input with +91 prefix badge -->
           <div>
-            <div class="relative">
-              <span class="absolute inset-y-0 left-0 pl-4 flex items-center text-slate-400 text-sm font-semibold pointer-events-none select-none">
+            <label for="phone-input" class="block text-xs font-bold uppercase tracking-wider text-[#64708A] mb-2">
+              Mobile Number
+            </label>
+            <div class="flex rounded-2xl border-2 border-slate-200 bg-white overflow-hidden transition-all duration-200 focus-within:border-[#FF6A1F] focus-within:ring-4 focus-within:ring-orange-500/10">
+              <span class="inline-flex items-center px-4 bg-slate-50 border-r border-slate-200 text-slate-700 font-bold font-mono text-base select-none">
                 +91
               </span>
               <input
-                type="tel"
                 id="phone-input"
+                type="tel"
                 inputmode="numeric"
-                pattern="[0-9]{10}"
                 maxlength="10"
-                placeholder="10-digit mobile number"
+                placeholder="98765 43210"
+                autocomplete="tel-national"
                 required
-                autocomplete="tel"
-                class="w-full pl-14 pr-4 py-3.5 text-base font-mono bg-slate-800/80 border border-slate-700/80 rounded-2xl text-white placeholder-slate-500 outline-none transition-all"
+                class="w-full px-4 py-4 text-lg font-mono font-bold text-[#0F172A] focus:outline-none tracking-wider placeholder:text-slate-300"
+                oninput="handlePhoneInput(this)"
               />
             </div>
-            <!-- Error msg -->
-            <div id="phone-error" class="hidden mt-2.5 text-xs font-medium text-rose-400 flex items-start gap-1.5 leading-relaxed">
-              <svg class="w-3.5 h-3.5 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            <!-- Error message container -->
+            <p id="phone-error" class="hidden text-xs font-semibold text-rose-600 mt-2 flex items-center gap-1">
+              <svg class="w-3.5 h-3.5 shrink-0" fill="currentColor" viewBox="0 0 20 20">
+                <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd" />
               </svg>
-              <span id="phone-error-text">Number not found in our records.</span>
-            </div>
+              <span id="phone-error-text">Please enter a valid 10-digit mobile number.</span>
+            </p>
           </div>
 
-          <!-- Submit button -->
+          <!-- Remember Me Checkbox (checked by default) -->
+          <div class="flex items-start gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+            <input
+              id="remember-me-checkbox"
+              type="checkbox"
+              checked
+              class="mt-0.5 w-4.5 h-4.5 rounded text-[#FF6A1F] focus:ring-orange-500 cursor-pointer accent-[#FF6A1F]"
+            />
+            <label for="remember-me-checkbox" class="text-xs text-slate-600 font-medium leading-relaxed cursor-pointer select-none">
+              <strong class="text-slate-900 block font-semibold">Remember me on this phone</strong>
+              Enables fast 1-Tap Check-In for your next visits.
+            </label>
+          </div>
+
+          <!-- Full Width Orange Gradient Submit Button -->
           <button
+            id="btn-phone-submit"
             type="submit"
-            id="phone-btn"
-            class="w-full flex items-center justify-center gap-2.5 py-3.5 text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-500 active:scale-95 rounded-2xl shadow-lg shadow-indigo-900/40 transition-all cursor-pointer"
+            class="w-full btn-orange-gradient font-bold py-4 px-6 rounded-2xl shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2 text-base cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <span id="phone-btn-text">Check In →</span>
-            <div id="phone-spinner" class="spinner hidden"></div>
+            <span id="btn-phone-text">Check In Now</span>
+            <svg id="btn-phone-arrow" class="w-5 h-5 transition-transform group-hover:translate-x-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+            </svg>
+            <svg id="btn-phone-spinner" class="hidden w-5 h-5 animate-spin text-white" fill="none" viewBox="0 0 24 24">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
           </button>
         </form>
-
-        <!-- Privacy note -->
-        <p class="text-center text-xs text-slate-600 mt-4">
-          🔒 Your data is saved securely for attendance only
-        </p>
       </div>
-    </div>
 
-    <!-- ── STATE 2: Success ── -->
-    <div id="state-success" class="hidden">
-      <div class="bg-slate-900/80 backdrop-blur-sm border border-slate-800 rounded-3xl p-8 shadow-2xl text-center slide-up">
+      <!-- ──────────────────────────────────────────────────────────
+           VIEW 2: REPEAT VISITOR 1-TAP WELCOME CARD
+      ────────────────────────────────────────────────────────── -->
+      <div id="view-one-tap" class="hidden text-center space-y-6">
+        <!-- Circle Initial Avatar -->
+        <div class="relative w-20 h-20 rounded-full bg-gradient-to-br from-[#FF8A3D] via-[#FF6A1F] to-[#F04A00] text-white font-display font-bold italic text-3xl flex items-center justify-center shadow-xl shadow-orange-500/25 mx-auto">
+          <span id="onetap-avatar-initial">M</span>
+          <span class="absolute bottom-0 right-0 w-5 h-5 rounded-full bg-emerald-500 border-2 border-white flex items-center justify-center">
+            <svg class="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7" />
+            </svg>
+          </span>
+        </div>
 
-        <!-- Animated tick -->
-        <div class="relative flex items-center justify-center mb-6">
-          <!-- Pulse ring -->
-          <div class="absolute w-28 h-28 rounded-full bg-emerald-500/20 pulse-ring"></div>
-          <!-- SVG Tick -->
-          <svg class="w-24 h-24" viewBox="0 0 52 52">
-            <circle class="tick-circle" cx="26" cy="26" r="25"
-              fill="none" stroke="#10b981" stroke-width="2"/>
-            <path class="tick-check" fill="none" stroke="#10b981" stroke-width="3"
-              stroke-linecap="round" stroke-linejoin="round"
-              d="M14.1 27.2l7.1 7.2 16.7-16.8"/>
+        <div>
+          <p class="text-xs font-bold uppercase tracking-wider text-[#64708A]">Welcome Back</p>
+          <h2 id="onetap-name" class="font-display font-bold italic text-3xl text-[#0F172A] mt-1 truncate">
+            Member
+          </h2>
+          <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-600 font-mono text-xs font-semibold mt-2">
+            <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
+            </svg>
+            <span id="onetap-phone">+91 ••••• •••••</span>
+          </div>
+        </div>
+
+        <!-- Prominent "Tap to Check In" Button -->
+        <button
+          id="btn-onetap-submit"
+          type="button"
+          onclick="handleOneTapCheckin()"
+          class="w-full btn-orange-gradient font-bold py-4 px-6 rounded-2xl shadow-lg shadow-orange-500/25 hover:shadow-orange-500/40 active:scale-[0.98] transition-all flex items-center justify-center gap-2.5 text-lg cursor-pointer"
+        >
+          <svg id="onetap-btn-icon" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
+          </svg>
+          <svg id="onetap-btn-spinner" class="hidden w-6 h-6 animate-spin text-white" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+          </svg>
+          <span id="onetap-btn-text">Tap to Check In</span>
+        </button>
+
+        <!-- Switch number link -->
+        <div>
+          <button
+            type="button"
+            onclick="switchNumber()"
+            class="text-xs font-semibold text-slate-500 hover:text-[#FF6A1F] transition-colors py-1 px-3 rounded-lg hover:bg-slate-50 cursor-pointer"
+          >
+            Not you? Switch mobile number
+          </button>
+        </div>
+      </div>
+
+      <!-- ──────────────────────────────────────────────────────────
+           VIEW 3: CASE A — ACTIVE MEMBER (CHECKED IN FOR TODAY)
+      ────────────────────────────────────────────────────────── -->
+      <div id="view-success-active" class="hidden text-center space-y-6">
+        <!-- Top Status Pill -->
+        <div>
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-300 shadow-sm shadow-emerald-500/10">
+            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            CHECKED IN TODAY
+          </span>
+        </div>
+
+        <!-- Animated Emerald Green Checkmark Circle -->
+        <div class="w-20 h-20 rounded-full bg-emerald-50 border-2 border-emerald-400 flex items-center justify-center text-emerald-500 shadow-xl shadow-emerald-500/20 mx-auto">
+          <svg class="w-10 h-10 animate-check" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
+            <polyline points="20 6 9 17 4 12"></polyline>
           </svg>
         </div>
 
-        <!-- Member name -->
-        <h2 class="text-2xl font-extrabold text-white mb-1" id="success-name">Welcome!</h2>
-        <p class="text-emerald-400 font-semibold text-base mb-5" id="success-subtitle">Attendance Marked for Today! 🎉</p>
+        <!-- Member Name & ID -->
+        <div>
+          <h2 id="success-active-name" class="font-display font-bold italic text-3xl sm:text-4xl text-[#0F172A] tracking-tight truncate">
+            Member Name
+          </h2>
+          <p id="success-active-id" class="text-xs font-mono font-semibold text-slate-400 mt-1">
+            GYM-MEMBER
+          </p>
+        </div>
 
-        <!-- Info card -->
-        <div class="bg-slate-800/60 border border-slate-700/60 rounded-2xl px-5 py-4 text-left space-y-2.5 mb-6">
-          <div class="flex items-center justify-between text-sm">
-            <span class="text-slate-400">Date</span>
-            <span class="text-slate-100 font-semibold" id="success-date">—</span>
+        <!-- Details Grid Card -->
+        <div class="bg-slate-50/80 rounded-2xl border border-slate-200/80 p-4 text-left space-y-3">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-500 font-medium">Entrance In-Time</span>
+            <span id="success-active-intime" class="font-mono font-bold text-slate-900 bg-white px-2.5 py-1 rounded-lg border border-slate-200 shadow-xs">
+              00:00 AM
+            </span>
           </div>
-          <div class="flex items-center justify-between text-sm">
-            <span class="text-slate-400">Time</span>
-            <span class="text-slate-100 font-semibold" id="success-time">—</span>
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-500 font-medium">Membership Plan</span>
+            <span id="success-active-plan" class="font-semibold text-slate-800">
+              Monthly Plan
+            </span>
           </div>
-          <div class="flex items-center justify-between text-sm">
-            <span class="text-slate-400">Plan</span>
-            <span class="text-slate-100 font-semibold" id="success-plan">—</span>
-          </div>
-          <div class="flex items-center justify-between text-sm">
-            <span class="text-slate-400">Expiry</span>
-            <span class="font-semibold" id="success-expiry">—</span>
+          <div class="flex items-center justify-between text-xs pt-1 border-t border-slate-200/60">
+            <span class="text-slate-500 font-medium">Plan Status</span>
+            <span id="success-active-expiry-pill" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
+              Active
+            </span>
           </div>
         </div>
 
-        <!-- Check in again / switch account -->
-        <button
-          onclick="resetCheckin()"
-          class="w-full py-3 text-sm font-semibold text-slate-400 hover:text-white hover:bg-slate-800 rounded-2xl border border-slate-700/60 hover:border-slate-600 transition-all cursor-pointer"
-        >
-          Not you? Switch Account
-        </button>
-      </div>
-    </div>
-
-    <!-- ── STATE 3: Auto-loading (for returning visitors) ── -->
-    <div id="state-loading" class="hidden fade-in">
-      <div class="bg-slate-900/80 backdrop-blur-sm border border-slate-800 rounded-3xl p-10 shadow-2xl text-center">
-        <div class="flex justify-center mb-4">
-          <div class="spinner" style="width:40px;height:40px;border-width:4px;"></div>
+        <!-- Amber Expiry Strip (Shown only if daysLeft <= 7) -->
+        <div id="success-active-renew-strip" class="hidden p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium text-left flex items-start gap-2.5">
+          <span class="text-amber-500 text-base leading-none">⚠️</span>
+          <p class="leading-relaxed">
+            <strong class="font-bold">Plan Renewal Reminder:</strong>
+            <span id="success-active-renew-text">Your membership expires soon. Please renew at the reception desk.</span>
+          </p>
         </div>
-        <p class="text-slate-300 font-semibold">Marking your attendance…</p>
-        <p class="text-slate-500 text-xs mt-1">Please wait a moment</p>
-      </div>
-    </div>
 
-    <!-- ── STATE 4: Expired Member Warning ── -->
-    <div id="state-expired" class="hidden">
-      <div class="bg-slate-900/80 backdrop-blur-sm border border-amber-800/40 rounded-3xl p-8 shadow-2xl text-center slide-up">
-        <div class="inline-flex items-center justify-center w-20 h-20 rounded-full bg-amber-500/15 border border-amber-500/30 mb-5">
-          <svg class="w-10 h-10 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-              d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
+        <!-- Status Line -->
+        <div class="pt-3 border-t border-slate-100 text-center select-none">
+          <p class="text-xs font-semibold text-slate-400">
+            ✓ Attendance synced · You can close this page now
+          </p>
+        </div>
+      </div>
+
+      <!-- ──────────────────────────────────────────────────────────
+           VIEW 4: CASE B — ACTIVE MEMBER (ALREADY CHECKED IN TODAY)
+      ────────────────────────────────────────────────────────── -->
+      <div id="view-already-active" class="hidden text-center space-y-6">
+        <!-- Top Status Pill -->
+        <div>
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-sky-50 text-sky-700 border border-sky-300 shadow-sm shadow-sky-500/10">
+            <svg class="w-3.5 h-3.5 text-sky-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            ALREADY CHECKED IN TODAY
+          </span>
+        </div>
+
+        <!-- Sky Blue Info Icon Container -->
+        <div class="w-20 h-20 rounded-full bg-sky-50 border-2 border-sky-400 flex items-center justify-center text-sky-500 shadow-xl shadow-sky-500/20 mx-auto">
+          <svg class="w-10 h-10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="16" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12.01" y2="8"></line>
           </svg>
         </div>
-        <h2 class="text-xl font-extrabold text-white mb-2" id="expired-name">Hello!</h2>
-        <p class="text-amber-400 font-semibold text-sm mb-1">Your membership has expired</p>
-        <p class="text-slate-400 text-xs mb-6">Please renew your plan to continue working out.</p>
-        <div class="bg-slate-800/60 border border-slate-700/60 rounded-2xl px-5 py-3 text-sm flex items-center justify-between mb-5">
-          <span class="text-slate-400">Expired on</span>
-          <span class="text-rose-400 font-bold" id="expired-date">—</span>
+
+        <!-- Member Name & ID -->
+        <div>
+          <h2 id="already-active-name" class="font-display font-bold italic text-3xl sm:text-4xl text-[#0F172A] tracking-tight truncate">
+            Member Name
+          </h2>
+          <p class="text-xs text-slate-500 mt-1">
+            You're all set for today's workout! 💪
+          </p>
         </div>
+
+        <!-- Details Card -->
+        <div class="bg-slate-50/80 rounded-2xl border border-slate-200/80 p-4 text-left space-y-3">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-500 font-medium">First Check-in Today</span>
+            <span id="already-active-time" class="font-mono font-bold text-sky-700 bg-sky-50 px-2.5 py-1 rounded-lg border border-sky-200">
+              00:00 AM
+            </span>
+          </div>
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-500 font-medium">Membership Plan</span>
+            <span id="already-active-plan" class="font-semibold text-slate-800">
+              Standard Plan
+            </span>
+          </div>
+          <div class="flex items-center justify-between text-xs pt-1 border-t border-slate-200/60">
+            <span class="text-slate-500 font-medium">Plan Validity</span>
+            <span id="already-active-expiry-pill" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800">
+              Active
+            </span>
+          </div>
+        </div>
+
+        <!-- Status Line -->
+        <div class="pt-3 border-t border-slate-100 text-center select-none">
+          <p class="text-xs font-semibold text-slate-400">
+            ✓ Attendance synced · You can close this page now
+          </p>
+        </div>
+      </div>
+
+      <!-- ──────────────────────────────────────────────────────────
+           VIEW 5: CASE C — EXPIRED MEMBER (HYBRID VISIT LOGGED)
+      ────────────────────────────────────────────────────────── -->
+      <div id="view-expired" class="hidden text-center space-y-6">
+        <!-- Top Status Alert Pill -->
+        <div>
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-rose-50 text-rose-700 border border-rose-300 shadow-sm shadow-rose-500/10 tracking-wider">
+            ⚠️ MEMBERSHIP EXPIRED · UNPAID VISIT LOGGED
+          </span>
+        </div>
+
+        <!-- Rose Red Warning Icon Circle -->
+        <div class="w-20 h-20 rounded-full bg-rose-50 border-2 border-rose-400 flex items-center justify-center text-rose-500 shadow-xl shadow-rose-500/20 mx-auto">
+          <svg class="w-10 h-10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
+            <path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+          </svg>
+        </div>
+
+        <!-- Heading & Name -->
+        <div>
+          <h2 class="font-display font-bold italic text-3xl text-rose-600 tracking-tight">
+            Please Renew at Reception
+          </h2>
+          <p id="expired-member-name" class="font-display font-bold italic text-xl text-slate-800 mt-1 truncate">
+            Member Name
+          </p>
+        </div>
+
+        <!-- Bold Red Counter Pill -->
+        <div>
+          <div class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-rose-600 text-white font-bold text-xs sm:text-sm shadow-lg shadow-rose-500/25">
+            <span id="expired-unpaid-pill">Unpaid Visit #1 since expiry</span>
+          </div>
+        </div>
+
+        <!-- Details Card -->
+        <div class="bg-rose-50/50 rounded-2xl border border-rose-200 p-4 text-left space-y-2.5">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-rose-800/80 font-medium">Last Membership Plan</span>
+            <span id="expired-plan" class="font-bold text-rose-900">—</span>
+          </div>
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-rose-800/80 font-medium">Expiry Date</span>
+            <span id="expired-date" class="font-bold text-rose-900">—</span>
+          </div>
+          <div class="pt-2 border-t border-rose-200/60 text-xs text-slate-600 leading-relaxed">
+            Your attendance for today has been recorded and flagged for the gym administrator. Please visit the reception desk to clear your renewal dues.
+          </div>
+        </div>
+
+        <!-- Status Line -->
+        <div class="pt-3 border-t border-rose-100 text-center select-none">
+          <p class="text-xs font-semibold text-rose-500/90">
+            Please visit the reception desk to renew your membership
+          </p>
+        </div>
+      </div>
+
+      <!-- ──────────────────────────────────────────────────────────
+           VIEW 6: CASE D — MEMBER NOT REGISTERED
+      ────────────────────────────────────────────────────────── -->
+      <div id="view-not-found" class="hidden text-center space-y-6">
+        <!-- Top Status Pill -->
+        <div>
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-300">
+            NOT REGISTERED
+          </span>
+        </div>
+
+        <!-- Slate Question Icon Circle -->
+        <div class="w-20 h-20 rounded-full bg-slate-100 border-2 border-slate-300 flex items-center justify-center text-slate-500 shadow-md mx-auto">
+          <svg class="w-10 h-10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="8" x2="12" y2="12"></line>
+            <line x1="12" y1="16" x2="12.01" y2="16"></line>
+          </svg>
+        </div>
+
+        <div>
+          <h2 class="font-display font-bold italic text-3xl text-[#0F172A] tracking-tight">
+            Member Not Found
+          </h2>
+          <p class="text-sm text-[#64708A] mt-2 leading-relaxed">
+            We couldn't find an active membership for <strong id="notfound-phone" class="text-slate-900 font-mono">+91 ••••• •••••</strong>.
+          </p>
+        </div>
+
+        <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600 leading-relaxed text-left">
+          Please check that you entered the exact 10-digit mobile number registered with the gym, or speak to the front desk team to register.
+        </div>
+
+        <!-- Try Again Button -->
         <button
-          onclick="resetCheckin()"
-          class="w-full py-3 text-sm font-semibold text-slate-400 hover:text-white hover:bg-slate-800 rounded-2xl border border-slate-700/60 hover:border-slate-600 transition-all cursor-pointer"
+          type="button"
+          onclick="switchNumber()"
+          class="w-full btn-orange-gradient font-bold py-3.5 px-4 rounded-xl shadow-md transition-all text-sm cursor-pointer"
         >
-          Switch Account
+          Try Again
         </button>
       </div>
+
     </div>
 
-  </div><!-- /max-w-sm -->
+    <!-- Subtext / NFC & QR Indicator Footer -->
+    <div class="mt-6 text-center text-xs text-slate-400 font-medium flex items-center justify-center gap-2 select-none">
+      <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
+      </svg>
+      <span>Instant QR &amp; NFC Entrance Check-In</span>
+      <span>•</span>
+      <span>GymPro</span>
+    </div>
+  </main>
 
-  <!-- ═══════════════════════════════════════
-       FIREBASE SDK (modular v10)
-  ═══════════════════════════════════════ -->
+  <footer class="w-full text-center py-2 text-[11px] text-slate-400">
+    © 2026 GymPro Fitness Systems
+  </footer>
+
+  <!-- ════════════════════════════════════════════════════════
+       3. FIREBASE V9 MODULAR SDK & LIVE CHECK-IN CONTROLLER
+  ════════════════════════════════════════════════════════ -->
   <script type="module">
-    import { initializeApp }                      from 'https://www.gstatic.com/firebasejs/9.23.0/firebase-app.js';
-    import { getFirestore, collection, query,
-             where, getDocs, getDoc, updateDoc,
-             arrayUnion, doc, serverTimestamp }   from 'https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js';
-    import { getAuth, signInAnonymously }         from 'https://www.gstatic.com/firebasejs/9.23.0/firebase-auth.js';
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-app.js";
+    import {
+      getFirestore,
+      doc,
+      getDoc,
+      getDocs,
+      collection,
+      query,
+      where,
+      updateDoc,
+      arrayUnion,
+      serverTimestamp
+    } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore.js";
 
-    // ─────────────────────────────────────────
-    // 🔧 FIREBASE CONFIGURATION
-    // ─────────────────────────────────────────
+    // ── Exact Firebase Config matching index.html ──
     const firebaseConfig = {
-      apiKey:            "AIzaSyBEIS2nOugqROvF0cepKm_Vv7V0Ji2P43I",
-      authDomain:        "gymsystem-23397.firebaseapp.com",
-      projectId:         "gymsystem-23397",
-      storageBucket:     "gymsystem-23397.firebasestorage.app",
+      apiKey: "AIzaSyBEIS2nOugqROvF0cepKm_Vv7V0Ji2P43I",
+      authDomain: "gymsystem-23397.firebaseapp.com",
+      projectId: "gymsystem-23397",
+      storageBucket: "gymsystem-23397.firebasestorage.app",
       messagingSenderId: "487346195004",
-      appId:             "1:487346195004:web:1b15c1dcd3d363d8bdd139"
+      appId: "1:487346195004:web:1b15c1dcd3d363d8bdd139"
     };
 
-    const app  = initializeApp(firebaseConfig);
-    const db   = getFirestore(app);
-    const auth = getAuth(app);
-
-    // Attempt anonymous sign-in so requests succeed if rules require request.auth != null
-    signInAnonymously(auth).then(() => {
-      console.log("Firebase anonymous session active");
-    }).catch(err => {
-      // If anonymous auth is disabled in Firebase Console, continue unauthenticated
-      console.warn("Anonymous auth skipped/disabled:", err.code || err.message);
-    });
-
-    // ─────────────────────────────────────────
-    // HELPERS
-    // ─────────────────────────────────────────
-    const $ = id => document.getElementById(id);
-
-    function showState(name) {
-      ['state-phone','state-success','state-loading','state-expired'].forEach(s => {
-        $(s).classList.add('hidden');
-      });
-      if (name) $(name).classList.remove('hidden');
+    let app = null;
+    let db = null;
+    try {
+      app = initializeApp(firebaseConfig);
+      db = getFirestore(app);
+    } catch (e) {
+      console.error("Firebase init error:", e);
     }
 
-    function todayStr() {
-      return new Date().toISOString().split('T')[0]; // YYYY-MM-DD
+    // ── Helper: ISO Today YYYY-MM-DD ──
+    function getTodayIso() {
+      return new Date().toISOString().split('T')[0];
     }
 
-    function formatDate(dateStr) {
-      if (!dateStr) return '—';
-      return new Date(dateStr).toLocaleDateString('en-IN', {
-        day: '2-digit', month: 'short', year: 'numeric'
-      });
+    // ── Helper: Format Time HH:MM AM/PM ──
+    function getCurrentTimeFormatted() {
+      return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     }
 
-    function formatTime() {
-      return new Date().toLocaleTimeString('en-IN', {
-        hour: '2-digit', minute: '2-digit', hour12: true
-      });
-    }
-
-    function setLoading(on) {
-      const btn  = $('phone-btn');
-      const txt  = $('phone-btn-text');
-      const spin = $('phone-spinner');
-      if (!btn) return;
-      btn.disabled = on;
-      if (on) {
-        txt.textContent  = 'Checking…';
-        spin.classList.remove('hidden');
-      } else {
-        txt.textContent  = 'Check In →';
-        spin.classList.add('hidden');
+    // ── Helper: Parse Any Firestore or String Date ──
+    function parseDate(raw) {
+      if (!raw) return null;
+      if (raw instanceof Date) return isNaN(raw.getTime()) ? null : raw;
+      if (typeof raw.toDate === 'function') {
+        const dt = raw.toDate();
+        return isNaN(dt.getTime()) ? null : dt;
       }
-    }
-
-    function showPhoneError(msg) {
-      const el   = $('phone-error');
-      const txt  = $('phone-error-text');
-      const wrap = $('phone-input').closest('div');
-      if (txt) txt.textContent = msg;
-      if (el)  el.classList.remove('hidden');
-      // shake animation
-      wrap.classList.add('shake');
-      setTimeout(() => wrap.classList.remove('shake'), 450);
-    }
-
-    function hidePhoneError() {
-      $('phone-error')?.classList.add('hidden');
-    }
-
-    // ─────────────────────────────────────────
-    // UI ALERT / NOTIFICATION TOAST
-    // ─────────────────────────────────────────
-    function showNotification(msg, type = 'warning') {
-      let el = $('alert-toast');
-      if (!el) {
-        el = document.createElement('div');
-        el.id = 'alert-toast';
-        document.body.appendChild(el);
-      }
-      el.className = `fixed top-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-5 py-3 rounded-2xl shadow-2xl text-xs sm:text-sm font-bold border transition-all duration-300 slide-up ${
-        type === 'warning'
-          ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-amber-500/30'
-          : 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-emerald-500/30'
-      }`;
-      el.innerHTML = `
-        <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 20 20">
-          <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd" />
-        </svg>
-        <span>${msg}</span>
-      `;
-      setTimeout(() => {
-        el.classList.add('opacity-0', '-translate-y-4');
-        setTimeout(() => el.remove(), 350);
-      }, 4500);
-    }
-
-    // ─────────────────────────────────────────
-    // CORE: Direct getDoc lookup & mark attendance
-    // ─────────────────────────────────────────
-    async function markAttendance(phone) {
-      const today = todayStr();
-      const enteredPhone = String(phone).trim();
-
-      // Direct document lookup by Phone Number ID (O(1) lookup, adheres to strict 'allow get' Firestore rules)
-      let docRef = doc(db, 'members', enteredPhone);
-      let docSnap = await getDoc(docRef);
-
-      if (docSnap.exists()) {
-        return await processMemberDoc(docSnap, docRef, today);
-      }
-
-      // Fallback: If not found under exact entered string, check 10-digit variant
-      const digitsOnly = enteredPhone.replace(/\D/g, '');
-      const last10 = digitsOnly.length > 10 ? digitsOnly.slice(-10) : digitsOnly;
-      if (last10 && last10 !== enteredPhone) {
-        docRef = doc(db, 'members', last10);
-        docSnap = await getDoc(docRef);
-        if (docSnap.exists()) {
-          return await processMemberDoc(docSnap, docRef, today);
+      if (typeof raw.seconds === 'number') return new Date(raw.seconds * 1000);
+      if (typeof raw === 'string') {
+        const ymd = raw.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (ymd) {
+          return new Date(parseInt(ymd[1], 10), parseInt(ymd[2], 10) - 1, parseInt(ymd[3], 10));
         }
+        const dt = new Date(raw);
+        return isNaN(dt.getTime()) ? null : dt;
+      }
+      return null;
+    }
+
+    // ── Helper: Format YYYY-MM-DD string ──
+    function formatIsoDate(d) {
+      const dt = parseDate(d);
+      if (!dt) return '';
+      const yyyy = dt.getFullYear();
+      const mm = String(dt.getMonth() + 1).padStart(2, '0');
+      const dd = String(dt.getDate()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd}`;
+    }
+
+    // ── Helper: Format display date (e.g. 18 Nov 2026) ──
+    function formatDateDisplay(d) {
+      const dt = parseDate(d);
+      if (!dt) return '—';
+      return dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    }
+
+    // ── Helper: Calculate Remaining Days to local midnight ──
+    function calculateDaysLeft(expiryRaw) {
+      const expDate = parseDate(expiryRaw);
+      if (!expDate) return null;
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      expDate.setHours(0, 0, 0, 0);
+      return Math.round((expDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+    }
+
+    // ── Helper: Determine if Member is Expired ──
+    function checkIsExpired(data, daysLeft) {
+      const status = String(data.status || '').toLowerCase().trim();
+      if (status === 'expired' || status === 'inactive') return true;
+      if (daysLeft !== null && daysLeft < 0) return true;
+      return false;
+    }
+
+    // ── View Switcher ──
+    function showView(viewId) {
+      const viewIds = ['view-first-time', 'view-one-tap', 'view-success-active', 'view-already-active', 'view-expired', 'view-not-found'];
+      viewIds.forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (id === viewId) {
+          el.classList.remove('hidden');
+          el.classList.add('animate-scale-in');
+        } else {
+          el.classList.add('hidden');
+          el.classList.remove('animate-scale-in');
+        }
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // ── 1. Fetch Dynamic Gym Profile (gymSettings/profile) ──
+    async function fetchGymProfile() {
+      // Set today's date in header
+      const headerDateEl = document.getElementById('gym-header-date');
+      if (headerDateEl) {
+        headerDateEl.textContent = new Date().toLocaleDateString('en-IN', {
+          weekday: 'short',
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric'
+        });
       }
 
-      // Fallback: Check if saved with +91 country prefix
-      if (last10) {
-        docRef = doc(db, 'members', '+91' + last10);
-        docSnap = await getDoc(docRef);
-        if (docSnap.exists()) {
-          return await processMemberDoc(docSnap, docRef, today);
+      if (!db) return;
+      try {
+        const snap = await getDoc(doc(db, "gymSettings", "profile"));
+        if (snap.exists()) {
+          const profile = snap.data();
+          const gymName = (profile.gymName || '').trim() || 'GymPro Fitness';
+          const imageSrc = profile.photoBase64 || profile.photoUrl || '';
+
+          const nameEl = document.getElementById('gym-header-name');
+          if (nameEl) nameEl.textContent = gymName;
+          document.title = `${gymName} · Member Check-In`;
+
+          const logoContainer = document.getElementById('gym-header-logo');
+          if (logoContainer && imageSrc) {
+            logoContainer.innerHTML = `<img src="${imageSrc}" alt="${gymName}" class="w-full h-full object-cover rounded-2xl" />`;
+          }
         }
+      } catch (err) {
+        console.warn("Could not fetch gymSettings/profile:", err);
+      }
+    }
+
+    // ── 2. Firestore Member Lookup (O(1) doc + Query Fallback) ──
+    async function queryMemberByPhone(cleanPhone) {
+      if (!cleanPhone || cleanPhone.length !== 10) return null;
+
+      // 1. Direct document lookup by 10-digit ID
+      try {
+        const directRef = doc(db, 'members', cleanPhone);
+        const directSnap = await getDoc(directRef);
+        if (directSnap.exists()) {
+          return { id: directSnap.id, ...directSnap.data() };
+        }
+      } catch (e) {
+        console.warn("Direct doc lookup error:", e);
+      }
+
+      // 2. Query where phone == cleanPhone
+      try {
+        const q1 = query(collection(db, 'members'), where('phone', '==', cleanPhone));
+        const snap1 = await getDocs(q1);
+        if (!snap1.empty) {
+          const d = snap1.docs[0];
+          return { id: d.id, ...d.data() };
+        }
+      } catch (e) {
+        console.warn("Query phone error:", e);
+      }
+
+      // 3. Fallback query with +91 prefix
+      try {
+        const q2 = query(collection(db, 'members'), where('phone', '==', '+91' + cleanPhone));
+        const snap2 = await getDocs(q2);
+        if (!snap2.empty) {
+          const d = snap2.docs[0];
+          return { id: d.id, ...d.data() };
+        }
+      } catch (e) {
+        console.warn("Query +91 error:", e);
+      }
+
+      // 4. Fallback: match last 10 digits against all active member records if query index requires
+      try {
+        const snapAll = await getDocs(collection(db, 'members'));
+        for (const docItem of snapAll.docs) {
+          const data = docItem.data();
+          const p = String(data.phone || '').replace(/\D/g, '').slice(-10);
+          if (p === cleanPhone) {
+            return { id: docItem.id, ...data };
+          }
+        }
+      } catch (e) {
+        console.warn("Full scan fallback error:", e);
       }
 
       return null;
     }
 
-    async function processMemberDoc(docSnap, docRef, today) {
-      const data = docSnap.data();
+    // ── 3. Core Check-In Processor (Cases A, B, C, D) ──
+    async function executeCheckIn(cleanPhone, isFromOneTap = false) {
+      const todayStr = getTodayIso();
+      const currentTime = getCurrentTimeFormatted();
 
-      // Check if today's date (YYYY-MM-DD) is already present in attendanceHistory
-      const history = Array.isArray(data.attendanceHistory) ? data.attendanceHistory : [];
-      const alreadyPresent = history.includes(today) || data.lastCheckIn === today;
+      // Look up member in Firestore
+      const member = await queryMemberByPhone(cleanPhone);
 
-      // Retrieve existing check-in time if already checked in
-      let existingTime = data.lastCheckInTime || '';
-      if (data.lastCheckInTimestamp) {
-        try {
-          if (typeof data.lastCheckInTimestamp.toDate === 'function') {
-            existingTime = data.lastCheckInTimestamp.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-          } else if (data.lastCheckInTimestamp.seconds) {
-            existingTime = new Date(data.lastCheckInTimestamp.seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-          }
-        } catch (e) {
-          // ignore formatting error
+      if (!member) {
+        // CASE D: Member Not Registered
+        const notFoundPhoneEl = document.getElementById('notfound-phone');
+        if (notFoundPhoneEl) {
+          notFoundPhoneEl.textContent = `+91 ${cleanPhone.slice(0, 5)} ${cleanPhone.slice(5)}`;
         }
-      }
-      if (!existingTime) existingTime = formatTime();
-
-      // IF ALREADY PRESENT: Abort update to protect first scan timestamp of the day
-      if (alreadyPresent) {
-        console.log(`Member already checked in for today (${today}). Update aborted.`);
-        return {
-          alreadyCheckedIn:     true,
-          name:                 data.name            || 'Member',
-          plan:                 data.plan            || '—',
-          expiryDate:           data.expiryDate      || data.expiry || '',
-          phone:                data.phone           || '',
-          lastCheckInTime:      existingTime,
-          lastCheckInTimestamp: data.lastCheckInTimestamp || null
-        };
-      }
-
-      // IF NOT PRESENT: Proceed to update attendanceHistory and record serverTimestamp()
-      const currentTime = formatTime();
-      await updateDoc(docRef, {
-        attendanceHistory: arrayUnion(today),
-        lastCheckIn: today,
-        lastCheckInTime: currentTime,
-        lastCheckInTimestamp: serverTimestamp()
-      });
-
-      return {
-        alreadyCheckedIn:     false,
-        name:                 data.name            || 'Member',
-        plan:                 data.plan            || '—',
-        expiryDate:           data.expiryDate      || data.expiry || '',
-        phone:                data.phone           || '',
-        lastCheckInTime:      currentTime,
-        lastCheckInTimestamp: new Date()
-      };
-    }
-
-    // ─────────────────────────────────────────
-    // SHOW SUCCESS SCREEN
-    // ─────────────────────────────────────────
-    function renderSuccess(memberData) {
-      const expiry   = memberData.expiryDate;
-      const expired  = expiry && new Date(expiry) < new Date(new Date().toDateString());
-
-      if (expired) {
-        // Show expired state instead
-        $('expired-name').textContent  = `Hey, ${memberData.name}`;
-        $('expired-date').textContent  = formatDate(expiry);
-        showState('state-expired');
+        if (isFromOneTap) {
+          // If saved member was deleted from Firestore, clear localStorage
+          localStorage.removeItem('gympro_member_phone');
+          localStorage.removeItem('gympro_member_name');
+          localStorage.removeItem('gymCheckinPhone');
+        }
+        showView('view-not-found');
         return;
       }
 
-      $('success-name').textContent   = `Hey, ${memberData.name}! 👋`;
-      $('success-date').textContent   = formatDate(todayStr());
-      $('success-time').textContent   = memberData.lastCheckInTime || formatTime();
-      $('success-plan').textContent   = memberData.plan;
+      // Member found! If "remember me" was desired or this is repeat, sync localStorage
+      const rememberCheckbox = document.getElementById('remember-me-checkbox');
+      const shouldRemember = isFromOneTap || (rememberCheckbox ? rememberCheckbox.checked : true);
+      if (shouldRemember) {
+        localStorage.setItem('gympro_member_phone', cleanPhone);
+        localStorage.setItem('gympro_member_name', member.name || 'Member');
+        localStorage.setItem('gymCheckinPhone', cleanPhone);
+      }
 
-      const subTitleEl = $('success-subtitle');
-      if (subTitleEl) {
-        if (memberData.alreadyCheckedIn) {
-          subTitleEl.textContent = 'You have already checked in for today! ℹ️';
-          subTitleEl.className   = 'text-amber-400 font-semibold text-base mb-5';
-        } else {
-          subTitleEl.textContent = 'Attendance Marked for Today! 🎉';
-          subTitleEl.className   = 'text-emerald-400 font-semibold text-base mb-5';
+      // Evaluate attendance and expiry
+      const hist = Array.isArray(member.attendanceHistory) ? [...member.attendanceHistory] : [];
+      const alreadyCheckedIn = hist.includes(todayStr) || member.lastCheckIn === todayStr;
+
+      const expiryRaw = member.expiryDate || member.planExpiryDate || member.expiry || '';
+      const daysLeft = calculateDaysLeft(expiryRaw);
+      const isExpired = checkIsExpired(member, daysLeft);
+
+      // ────────────────────────────────────────────────────────
+      // CASE C: EXPIRED MEMBER (HYBRID MODE: Log visit + Firm Warning)
+      // ────────────────────────────────────────────────────────
+      if (isExpired) {
+        // Silently log attendance in Firestore so admin has proof of unpaid visit
+        if (!alreadyCheckedIn) {
+          try {
+            const memberDocRef = doc(db, 'members', member.id);
+            await updateDoc(memberDocRef, {
+              attendanceHistory: arrayUnion(todayStr),
+              lastCheckIn: todayStr,
+              lastCheckInTime: currentTime,
+              lastCheckInTimestamp: serverTimestamp()
+            });
+            hist.push(todayStr);
+          } catch (err) {
+            console.error("Firestore attendance write error (expired):", err);
+          }
         }
+
+        // Calculate Unpaid Visit Count since expiry
+        const normalizedExpiryIso = formatIsoDate(expiryRaw);
+        const uniqueHistoryDates = [...new Set(hist.filter(Boolean))];
+        let unpaidVisitCount = 0;
+        if (normalizedExpiryIso) {
+          unpaidVisitCount = uniqueHistoryDates.filter(d => String(d).slice(0, 10) > normalizedExpiryIso).length;
+        }
+        if (unpaidVisitCount < 1) unpaidVisitCount = 1;
+
+        // Populate Case C UI
+        const nameEl = document.getElementById('expired-member-name');
+        if (nameEl) nameEl.textContent = member.name || 'Member';
+
+        const planEl = document.getElementById('expired-plan');
+        if (planEl) planEl.textContent = member.plan || 'Membership Plan';
+
+        const dateEl = document.getElementById('expired-date');
+        if (dateEl) {
+          const agoStr = daysLeft !== null ? ` (Expired ${Math.abs(daysLeft)} days ago)` : '';
+          dateEl.textContent = `${formatDateDisplay(expiryRaw)}${agoStr}`;
+        }
+
+        const pillEl = document.getElementById('expired-unpaid-pill');
+        if (pillEl) {
+          pillEl.textContent = alreadyCheckedIn
+            ? `Unpaid Visit #${unpaidVisitCount} since expiry (Already logged today)`
+            : `Unpaid Visit #${unpaidVisitCount} since expiry`;
+        }
+
+        // Warning Haptic
+        try { navigator.vibrate?.([100, 60, 100]); } catch (e) { }
+
+        showView('view-expired');
+        return;
       }
 
-      const expiryEl = $('success-expiry');
-      const daysLeft = expiry
-        ? Math.ceil((new Date(expiry) - new Date(new Date().toDateString())) / 86400000)
-        : null;
+      // ────────────────────────────────────────────────────────
+      // CASE B: ACTIVE MEMBER — ALREADY CHECKED IN TODAY
+      // ────────────────────────────────────────────────────────
+      if (alreadyCheckedIn) {
+        const nameEl = document.getElementById('already-active-name');
+        if (nameEl) nameEl.textContent = member.name || 'Member';
 
-      if (expiry) {
-        expiryEl.textContent  = `${formatDate(expiry)} (${daysLeft}d left)`;
-        expiryEl.className    = daysLeft <= 7
-          ? 'font-semibold text-amber-400'
-          : 'font-semibold text-emerald-400';
-      } else {
-        expiryEl.textContent = '—';
-        expiryEl.className   = 'font-semibold text-slate-300';
-      }
+        const planEl = document.getElementById('already-active-plan');
+        if (planEl) planEl.textContent = member.plan || 'Standard Plan';
 
-      showState('state-success');
-    }
+        const timeEl = document.getElementById('already-active-time');
+        if (timeEl) {
+          timeEl.textContent = member.lastCheckInTime || currentTime;
+        }
 
-    // ─────────────────────────────────────────
-    // PAGE LOAD: check localStorage
-    // ─────────────────────────────────────────
-    async function init() {
-      const savedPhone = localStorage.getItem('gymCheckinPhone');
-
-      if (savedPhone) {
-        // Returning visitor — auto check-in
-        showState('state-loading');
-        try {
-          const member = await markAttendance(savedPhone);
-          if (!member) {
-            // Phone no longer in Firestore (member deleted?) — reset
-            localStorage.removeItem('gymCheckinPhone');
-            showState('state-phone');
-            return;
-          }
-          if (member.alreadyCheckedIn) {
-            showNotification('You have already checked in for today!', 'warning');
-          }
-          renderSuccess(member);
-        } catch (error) {
-          console.error("Auto check-in error:", error);
-          localStorage.removeItem('gymCheckinPhone');
-          showState('state-phone');
-          const errCode = error?.code || '';
-          const errMsg = error?.message || '';
-          if (errCode === 'permission-denied' || errMsg.includes('permission')) {
-            showPhoneError('Permission Denied: Your Firestore rules block public check-in. Update rules in Firebase Console.');
-          } else if (errCode === 'unavailable' || errMsg.includes('network') || errMsg.includes('unavailable')) {
-            showPhoneError('Connection error: Unable to reach Firebase. Please check your internet connection.');
+        const pillEl = document.getElementById('already-active-expiry-pill');
+        if (pillEl) {
+          if (daysLeft !== null) {
+            pillEl.textContent = daysLeft === 0 ? 'Expires today' : `${daysLeft}d left`;
+            pillEl.className = daysLeft <= 7
+              ? 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800'
+              : 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800';
           } else {
-            showPhoneError(`Check-in error (${errCode || 'network'}): ${errMsg || 'Please try again.'}`);
+            pillEl.textContent = 'Active';
           }
         }
-      } else {
-        // First-time visitor
-        showState('state-phone');
-        $('phone-input')?.focus();
+
+        showView('view-already-active');
+        return;
       }
+
+      // ────────────────────────────────────────────────────────
+      // CASE A: ACTIVE MEMBER — FIRST CHECK-IN TODAY
+      // ────────────────────────────────────────────────────────
+      try {
+        const memberDocRef = doc(db, 'members', member.id);
+        await updateDoc(memberDocRef, {
+          attendanceHistory: arrayUnion(todayStr),
+          lastCheckIn: todayStr,
+          lastCheckInTime: currentTime,
+          lastCheckInTimestamp: serverTimestamp()
+        });
+      } catch (err) {
+        console.error("Firestore attendance write error (active):", err);
+      }
+
+      // Success Haptic Feedback
+      try { navigator.vibrate?.(80); } catch (e) { }
+
+      // Populate Case A UI
+      const nameEl = document.getElementById('success-active-name');
+      if (nameEl) nameEl.textContent = member.name || 'Member';
+
+      const idEl = document.getElementById('success-active-id');
+      if (idEl) idEl.textContent = member.memberId ? `ID: ${member.memberId}` : (member.id ? `ID: ${member.id}` : '');
+
+      const inTimeEl = document.getElementById('success-active-intime');
+      if (inTimeEl) inTimeEl.textContent = currentTime;
+
+      const planEl = document.getElementById('success-active-plan');
+      if (planEl) planEl.textContent = member.plan || 'Standard Plan';
+
+      const expiryPillEl = document.getElementById('success-active-expiry-pill');
+      if (expiryPillEl) {
+        if (daysLeft !== null) {
+          expiryPillEl.textContent = daysLeft === 0 ? 'Expires today' : `${daysLeft} days left`;
+          expiryPillEl.className = daysLeft <= 7
+            ? 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800'
+            : 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800';
+        } else {
+          expiryPillEl.textContent = 'Active Plan';
+        }
+      }
+
+      // Renewal Reminder Banner
+      const renewStripEl = document.getElementById('success-active-renew-strip');
+      const renewTextEl = document.getElementById('success-active-renew-text');
+      if (renewStripEl && renewTextEl) {
+        if (daysLeft !== null && daysLeft <= 7 && daysLeft >= 0) {
+          renewTextEl.textContent = daysLeft === 0
+            ? 'Your membership expires today — please renew at the reception desk.'
+            : `Your membership expires in ${daysLeft} days — renew soon at reception.`;
+          renewStripEl.classList.remove('hidden');
+        } else {
+          renewStripEl.classList.add('hidden');
+        }
+      }
+
+      showView('view-success-active');
     }
 
-    // ─────────────────────────────────────────
-    // FORM SUBMIT: first-time phone entry
-    // ─────────────────────────────────────────
+    // ── Phone Input Sanitizer ──
+    window.handlePhoneInput = function(input) {
+      input.value = input.value.replace(/\D/g, '').slice(0, 10);
+      const errEl = document.getElementById('phone-error');
+      if (errEl) errEl.classList.add('hidden');
+    };
+
+    // ── Form Submit (First Time Visitor) ──
     window.handlePhoneSubmit = async function(e) {
       e.preventDefault();
-      hidePhoneError();
+      const input = document.getElementById('phone-input');
+      const cleanPhone = (input?.value || '').replace(/\D/g, '').slice(-10);
 
-      const rawPhone   = $('phone-input').value.trim().replace(/\D/g, '');
-      const phone      = rawPhone.length > 10 ? rawPhone.slice(-10) : rawPhone;
+      const errEl = document.getElementById('phone-error');
+      const errText = document.getElementById('phone-error-text');
 
-      if (phone.length !== 10) {
-        showPhoneError('Please enter a valid 10-digit mobile number.');
+      if (!cleanPhone || cleanPhone.length !== 10) {
+        if (errEl && errText) {
+          errText.textContent = 'Please enter a valid 10-digit mobile number.';
+          errEl.classList.remove('hidden');
+        }
+        input?.focus();
         return;
       }
 
-      setLoading(true);
+      setSubmitLoading('btn-phone-submit', true, 'Checking in...');
       try {
-        const member = await markAttendance(phone);
-        if (!member) {
-          setLoading(false);
-          showPhoneError('Number not found in our records. Please contact the gym desk.');
-          return;
+        await executeCheckIn(cleanPhone, false);
+      } catch (err) {
+        console.error("Check-in execution error:", err);
+        if (errEl && errText) {
+          errText.textContent = err.message || 'An error occurred. Please try again.';
+          errEl.classList.remove('hidden');
         }
-        // Save to localStorage so returning visits auto check-in
-        localStorage.setItem('gymCheckinPhone', phone);
-        setLoading(false);
-
-        if (member.alreadyCheckedIn) {
-          showNotification('You have already checked in for today!', 'warning');
-        }
-        renderSuccess(member);
-      } catch (error) {
-        console.error("Firestore Check-in Error:", error);
-        setLoading(false);
-        const errCode = error?.code || '';
-        const errMsg = error?.message || '';
-
-        if (errCode === 'permission-denied' || errMsg.includes('permission')) {
-          showPhoneError(
-            '⚠️ Firestore Permission Denied: Cloud Firestore security rules are blocking unauthenticated reads. Update your Firestore Rules in Firebase Console to allow public check-in (see firestore.rules file).'
-          );
-        } else if (errCode === 'unavailable' || errMsg.includes('network') || errMsg.includes('unavailable')) {
-          showPhoneError(
-            '⚠️ Connection Error: Unable to connect to Firebase. Check your internet connection or ad-blocker.'
-          );
-        } else {
-          showPhoneError(`⚠️ Database Error (${errCode || 'error'}): ${errMsg || 'Check browser console for details.'}`);
-        }
+      } finally {
+        setSubmitLoading('btn-phone-submit', false, 'Check In Now');
       }
     };
 
-    // ─────────────────────────────────────────
-    // RESET: switch account
-    // ─────────────────────────────────────────
-    window.resetCheckin = function() {
-      localStorage.removeItem('gymCheckinPhone');
-      $('phone-input').value = '';
-      hidePhoneError();
-      showState('state-phone');
-      setTimeout(() => $('phone-input')?.focus(), 100);
+    // ── 1-Tap Check-In (Repeat Visitor) ──
+    window.handleOneTapCheckin = async function() {
+      const savedPhone = localStorage.getItem('gympro_member_phone') || localStorage.getItem('gymCheckinPhone');
+      if (!savedPhone || savedPhone.length !== 10) {
+        switchNumber();
+        return;
+      }
+
+      setOneTapLoading(true);
+      try {
+        await executeCheckIn(savedPhone, true);
+      } catch (err) {
+        console.error("1-Tap check-in error:", err);
+        alert("Check-in error: " + (err.message || 'Unable to complete check-in.'));
+      } finally {
+        setOneTapLoading(false);
+      }
     };
 
-    // ─────────────────────────────────────────
-    // BOOT
-    // ─────────────────────────────────────────
-    init();
+    // ── Switch Number / Clear LocalStorage ──
+    window.switchNumber = function() {
+      localStorage.removeItem('gympro_member_phone');
+      localStorage.removeItem('gympro_member_name');
+      localStorage.removeItem('gymCheckinPhone');
+
+      const phoneInput = document.getElementById('phone-input');
+      if (phoneInput) phoneInput.value = '';
+
+      const errEl = document.getElementById('phone-error');
+      if (errEl) errEl.classList.add('hidden');
+
+      showView('view-first-time');
+      setTimeout(() => document.getElementById('phone-input')?.focus(), 150);
+    };
+
+    // ── Reset to Home / Check In Another Member ──
+    window.resetToHome = function() {
+      initVisitorState();
+    };
+
+    // ── Button Loading States ──
+    function setSubmitLoading(btnId, isLoading, text) {
+      const btn = document.getElementById(btnId);
+      if (!btn) return;
+      btn.disabled = isLoading;
+      const textEl = document.getElementById('btn-phone-text');
+      const arrowEl = document.getElementById('btn-phone-arrow');
+      const spinnerEl = document.getElementById('btn-phone-spinner');
+
+      if (textEl) textEl.textContent = text;
+      if (isLoading) {
+        arrowEl?.classList.add('hidden');
+        spinnerEl?.classList.remove('hidden');
+      } else {
+        arrowEl?.classList.remove('hidden');
+        spinnerEl?.classList.add('hidden');
+      }
+    }
+
+    function setOneTapLoading(isLoading) {
+      const btn = document.getElementById('btn-onetap-submit');
+      if (!btn) return;
+      btn.disabled = isLoading;
+      const textEl = document.getElementById('onetap-btn-text');
+      const iconEl = document.getElementById('onetap-btn-icon');
+      const spinnerEl = document.getElementById('onetap-btn-spinner');
+
+      if (textEl) textEl.textContent = isLoading ? 'Checking in...' : 'Tap to Check In';
+      if (isLoading) {
+        iconEl?.classList.add('hidden');
+        spinnerEl?.classList.remove('hidden');
+      } else {
+        iconEl?.classList.remove('hidden');
+        spinnerEl?.classList.add('hidden');
+      }
+    }
+
+    // ── Initialize Visitor State from LocalStorage ──
+    function initVisitorState() {
+      const savedPhone = localStorage.getItem('gympro_member_phone') || localStorage.getItem('gymCheckinPhone');
+      const savedName = localStorage.getItem('gympro_member_name');
+
+      if (savedPhone && savedPhone.length === 10) {
+        const phoneFormatted = `+91 ${savedPhone.slice(0, 5)} ${savedPhone.slice(5)}`;
+        const phoneEl = document.getElementById('onetap-phone');
+        if (phoneEl) phoneEl.textContent = phoneFormatted;
+
+        const nameEl = document.getElementById('onetap-name');
+        if (nameEl) nameEl.textContent = savedName || 'Member';
+
+        const initialEl = document.getElementById('onetap-avatar-initial');
+        if (initialEl) initialEl.textContent = (savedName || 'M').trim().charAt(0).toUpperCase() || 'M';
+
+        showView('view-one-tap');
+      } else {
+        showView('view-first-time');
+        setTimeout(() => document.getElementById('phone-input')?.focus(), 200);
+      }
+    }
+
+    // ── Optional Web NFC Listener ──
+    async function initWebNfcIfAvailable() {
+      if ('NDEFReader' in window) {
+        try {
+          const ndef = new NDEFReader();
+          await ndef.scan();
+          ndef.addEventListener('reading', ({ message }) => {
+            for (const record of message.records) {
+              if (record.recordType === 'text') {
+                const textDecoder = new TextDecoder(record.encoding);
+                const text = textDecoder.decode(record.data);
+                const digits = text.replace(/\D/g, '').slice(-10);
+                if (digits.length === 10) {
+                  executeCheckIn(digits, false);
+                }
+              }
+            }
+          });
+        } catch (e) {
+          // NFC scanning not active or denied — normal for non-NFC visits
+        }
+      }
+    }
+
+    // ── Boot ──
+    fetchGymProfile();
+    initVisitorState();
+    initWebNfcIfAvailable();
   </script>
 </body>
 </html>
-
