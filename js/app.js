@@ -6401,6 +6401,16 @@
       const reportsView = document.getElementById('reports-view');
       const settingsView = document.getElementById('settings-view');
       const topTitle = document.getElementById('topbar-title');
+      const topbarHeader = document.getElementById('topbar-header') || document.querySelector('.top');
+      const topbarSearch = document.getElementById('topbar-search');
+      const hideTopSearch = targetView === 'payments';
+
+      if (topbarHeader) {
+        topbarHeader.classList.toggle('top-no-search', hideTopSearch);
+      }
+      if (topbarSearch) {
+        topbarSearch.classList.toggle('hidden', hideTopSearch);
+      }
 
       const pageTitles = {
         'dashboard': 'Dashboard',
@@ -6625,6 +6635,10 @@
         window.switchView('payments');
       } else {
         document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden'));
+        const topbarHeader = document.getElementById('topbar-header') || document.querySelector('.top');
+        const topbarSearch = document.getElementById('topbar-search');
+        if (topbarHeader) topbarHeader.classList.add('top-no-search');
+        if (topbarSearch) topbarSearch.classList.add('hidden');
         const paymentsView = document.getElementById('payments-view');
         if (paymentsView) paymentsView.classList.remove('hidden');
         if (typeof window.initPaymentsTab === 'function') {

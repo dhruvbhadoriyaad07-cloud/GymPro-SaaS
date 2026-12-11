@@ -19,6 +19,7 @@
       };
       var S = { range: 'month', mode: 'all', type: 'all', q: '', limit: 10, days: 14 };
       var lastPct = -1;
+      var searchScrollTimer = null;
 
       /* ---------- helpers ---------- */
       var safeNum = function (n, fallback) { var v = Number(n); return Number.isFinite(v) ? v : (fallback || 0); };
@@ -337,9 +338,55 @@
           return true;
         }).sort(function (a, b) { return txTs(b) - txTs(a); });
       }
+      function syncSearchUi(matchCount) {
+        var plQ = $('#pl-q');
+        var clearBtn = $('#pl-q-clear');
+        var badge = $('#pl-match-badge');
+        var rawVal = String((plQ ? plQ.value : S.q) || '');
+        var trimmed = String(S.q || rawVal).trim();
+
+        if (clearBtn) {
+          clearBtn.classList.toggle('hidden', rawVal.length === 0 && trimmed.length === 0);
+        }
+        if (badge) {
+          if (!trimmed) {
+            badge.classList.add('hidden');
+            badge.classList.remove('empty');
+            badge.textContent = '';
+          } else {
+            badge.classList.remove('hidden');
+            badge.classList.toggle('empty', matchCount === 0);
+            badge.textContent = matchCount === 0
+              ? 'No matching payments'
+              : (matchCount === 1 ? '1 match' : matchCount + ' matches');
+          }
+        }
+      }
+
+      function scrollSearchIntoViewIfNeeded() {
+        if (!visible() || !String(S.q || '').trim()) return;
+        var anchorEl = $('#pay-search-anchor') || $('#pay-ledger-card');
+        var rowsEl = $('#pl-rows') || $('#pay-ledger-card');
+        if (!anchorEl || typeof anchorEl.scrollIntoView !== 'function') return;
+
+        var viewH = (window.visualViewport && window.visualViewport.height)
+          ? Math.min(window.innerHeight || 9999, window.visualViewport.height)
+          : (window.innerHeight || document.documentElement.clientHeight || 0);
+        if (!viewH) return;
+
+        var ar = anchorEl.getBoundingClientRect();
+        var rr = rowsEl ? rowsEl.getBoundingClientRect() : ar;
+        var alreadyAtTop = ar.top >= 0 && ar.top <= 56;
+        var needsScroll = !alreadyAtTop && (rr.bottom > viewH || rr.top > viewH * 0.72 || ar.top < 0);
+        if (needsScroll) {
+          anchorEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+
       function ledger() {
         var L = ledgerList(), shown = L.slice(0, S.limit);
         var cnt = $('#pl-count'); if (cnt) cnt.textContent = L.length;
+        syncSearchUi(L.length);
         var rows = $('#pl-rows'), foot = $('#pl-foot'); if (!rows) return;
         rows.innerHTML = shown.length ? shown.map(function (t) {
           var m = memberOfTx(t), ph = phoneOf(m), md = modeOf(t), id = String(t.id || '');
@@ -398,6 +445,15 @@
       /* ---------- events ---------- */
       document.addEventListener('click', function (e) {
         var root = view(); if (!root) return;
+        if (e.target && e.target.closest && e.target.closest('#pl-q-clear')) {
+          clearTimeout(searchScrollTimer);
+          S.q = '';
+          S.limit = 10;
+          var plQ = $('#pl-q');
+          if (plQ) { plQ.value = ''; plQ.focus(); }
+          ledger();
+          return;
+        }
         var t = e.target.closest('[data-pr],[data-pm],[data-pd],[data-pmore],[data-pexport],[data-pquick],[data-pclose],[data-pwa],[data-prem],[data-pren],[data-pgo],[data-pclose-bg]');
         if (!t || !root.contains(t)) return;
         var D = t.dataset;
@@ -420,7 +476,17 @@
         var box = c.closest('.pay-chartbox'), cr = c.getBoundingClientRect(), br = box.getBoundingClientRect();
         tip.innerHTML = c.getAttribute('data-tip'); tip.style.left = Math.min(Math.max(cr.left - br.left + cr.width / 2, 90), br.width - 90) + 'px'; tip.style.top = '-6px'; tip.style.opacity = 1;
       });
-      document.addEventListener('input', function (e) { if (e.target && e.target.id === 'pl-q') { S.q = e.target.value; S.limit = 10; ledger(); } });
+      document.addEventListener('input', function (e) {
+        if (e.target && e.target.id === 'pl-q') {
+          S.q = e.target.value;
+          S.limit = 10;
+          ledger();
+          clearTimeout(searchScrollTimer);
+          if (String(S.q || '').trim()) {
+            searchScrollTimer = setTimeout(scrollSearchIntoViewIfNeeded, 250);
+          }
+        }
+      });
       document.addEventListener('change', function (e) { if (e.target && e.target.id === 'pl-type') { S.type = e.target.value; S.limit = 10; ledger(); } });
       document.addEventListener('keydown', function (e) { if (e.key === 'Escape') quick(false); });
 
@@ -452,17 +518,20 @@
           if (typeof prevInit === 'function') {
             try { prevInit(); } catch (e) { console.error(e); }
           }
+          clearTimeout(searchScrollTimer);
           S.q = '';
           var plQ = $('#pl-q');
           if (plQ) plQ.value = '';
+          syncSearchUi(0);
           render(true);
         };
         window.resetPaymentsSearch = function () {
+          clearTimeout(searchScrollTimer);
           S.q = '';
           var plQ = $('#pl-q');
 
           if (plQ) plQ.value = '';
-          if (visible()) ledger();
+          if (visible()) ledger(); else syncSearchUi(0);
         };
         window.updatePaymentsViewData = function () { render(false); };
         window.renderPaymentsPage = render;

@@ -267,6 +267,28 @@
       stroke-width: 2;
     }
 
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .top.top-no-search #topbar-search,
+    .search.hidden,
+    .top-search.hidden {
+      display: none !important;
+    }
+
+    .top.top-no-search .top-title {
+      margin-right: auto;
+      min-width: 0;
+    }
+
+    .top.top-no-search .top-actions {
+      margin-left: auto;
+    }
+
     .live {
       display: flex;
       align-items: center;
@@ -2087,13 +2109,44 @@
     }
 
     /* ledger */
+    .pay-ledger-section {
+      display: flex;
+      flex-direction: column;
+      gap: 10px
+    }
+
+    .pay-toolbar-card {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      padding: 18px 22px 16px
+    }
+
+    .pay-toolbar-card h3 {
+      font: italic 700 22px/1 var(--d);
+      letter-spacing: .03em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0;
+      flex-wrap: wrap
+    }
+
+    .pay-toolbar-card h3::before {
+      content: "";
+      width: 8px;
+      height: 20px;
+      border-radius: 4px;
+      background: var(--grn)
+    }
+
     .pay-lh {
       display: flex;
       flex-wrap: wrap;
       gap: 12px;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 10px
+      margin-bottom: 12px
     }
 
     .pay-lh h3 {
@@ -2131,27 +2184,51 @@
       border-color: var(--grn)
     }
 
+    .pay-search-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 10px;
+      padding-top: 12px;
+      border-top: 1px solid var(--line);
+      scroll-margin-top: 12px
+    }
+
     .pay-search {
       display: flex;
       align-items: center;
       gap: 8px;
-      height: 38px;
-      padding: 0 12px;
+      flex: 1 1 240px;
+      min-width: 0;
+      height: 40px;
+      padding: 0 10px 0 12px;
       border: 1.5px solid var(--line);
-      border-radius: 10px;
-      background: #fff
+      border-radius: 11px;
+      background: #F8FAFC;
+      transition: border-color .15s, background .15s, box-shadow .15s
     }
 
     .pay-search:focus-within {
-      border-color: var(--grn)
+      border-color: var(--grn);
+      background: #fff;
+      box-shadow: 0 0 0 3px rgba(18, 183, 106, .12)
     }
 
     .pay-search input {
       border: 0;
       outline: 0;
       background: none;
-      width: 150px;
+      flex: 1 1 auto;
+      min-width: 0;
+      width: 100%;
+      font-size: 13.5px;
+      color: var(--ink);
       cursor: text
+    }
+
+    .pay-search input::-webkit-search-cancel-button {
+      -webkit-appearance: none;
+      appearance: none
     }
 
     .pay-search svg {
@@ -2160,6 +2237,57 @@
       fill: none;
       stroke-width: 2;
       flex: none
+    }
+
+    .pay-search-clear {
+      flex: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      border: 0;
+      background: #E2E8F0;
+      color: #475569;
+      font-size: 16px;
+      line-height: 1;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background .15s, color .15s
+    }
+
+    .pay-search-clear:hover {
+      background: #CBD5E1;
+      color: #0F172A
+    }
+
+    .pay-search-clear.hidden,
+    .pay-match-badge.hidden {
+      display: none !important
+    }
+
+    .pay-match-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+      background: #ECFDF5;
+      color: #047857;
+      border: 1px solid #A7F3D0
+    }
+
+    .pay-match-badge.empty {
+      background: #FFF1F2;
+      color: #BE123C;
+      border-color: #FECDD3
+    }
+
+    .pay-ledger-card {
+      padding-top: 16px
     }
 
     .pay-tr {
@@ -2630,10 +2758,6 @@
         grid-column: 2;
         grid-row: 2
       }
-
-      .pay-search input {
-        width: 110px
-      }
     }
 
     @media (max-width:560px) {
@@ -2690,12 +2814,168 @@
         grid-template-columns: 1fr;
       }
 
-      .pay-card {
-        padding: 18px 16px;
+      .pay-card,
+      .pay-toolbar-card {
+        padding: 16px 14px;
+        border-radius: 18px;
+      }
+    }
+
+    @media (max-width: 768px) {
+      main {
+        padding: 0 16px 48px;
       }
 
-      .pay-actions { width: 100%; }
-      .pay-actions .pay-btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; }
+      /* 1. Crisp single-row top header bar on mobile & tablet */
+      .top,
+      .top-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px 10px;
+        padding: 12px 0 8px;
+      }
+
+      .top.top-no-search,
+      .top-header.top-no-search {
+        flex-wrap: nowrap;
+        padding: 12px 0 8px;
+      }
+
+      .top > button:first-child {
+        order: 1;
+        flex-shrink: 0;
+        margin-left: 0 !important;
+      }
+
+      .top-title,
+      .top-header .title-box {
+        order: 2;
+        flex: 1 1 0%;
+        min-width: 0;
+        gap: 2px;
+      }
+
+      .top.top-no-search .top-title {
+        margin-right: 0;
+      }
+
+      .top h1,
+      .top-header h1 {
+        display: block;
+        font-size: clamp(19px, 5vw, 24px);
+        line-height: 1.12;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .top p,
+      .top-header p {
+        font-size: 12px;
+        line-height: 1.25;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .top-actions {
+        order: 3;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: nowrap;
+        flex-shrink: 0;
+        margin-left: auto;
+      }
+
+      .top.top-no-search .top-actions {
+        margin-left: 0;
+      }
+
+      /* 2. Remove header clutter on mobile Payments tab; keep compact on other tabs */
+      .top.top-no-search .top-actions [data-new] {
+        display: none !important;
+      }
+
+      .top .ib-bell {
+        width: 38px !important;
+        height: 38px !important;
+        border-radius: 12px !important;
+      }
+
+      .top .ib-bell #notification-count-dot {
+        top: 8px !important;
+        right: 8px !important;
+      }
+
+      .top .btn,
+      .top .top-btn {
+        height: 36px;
+        padding: 0 11px;
+        font-size: 12px;
+        border-radius: 11px;
+        box-shadow: 0 4px 12px rgba(47, 107, 255, .24);
+      }
+
+      .top .search,
+      .top .top-search {
+        order: 4;
+        flex: 1 0 100%;
+        width: 100%;
+        min-width: 0;
+        max-width: none;
+        margin: 2px 0 0;
+        height: 40px;
+        padding: 0 12px;
+        border-radius: 12px;
+      }
+
+      /* 3. Tighten Payments section header & 2-column action buttons */
+      .pay {
+        gap: 12px;
+      }
+
+      .pay-bar {
+        gap: 10px;
+        align-items: stretch;
+      }
+
+      .pay-bar h2 {
+        font-size: 23px;
+        gap: 8px;
+      }
+
+      .pay-bar h2::before {
+        width: 7px;
+        height: 21px;
+      }
+
+      .pay-bar p {
+        margin-top: 2px;
+        font-size: 13px;
+        line-height: 1.35;
+      }
+
+      .pay-actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+        width: 100%;
+      }
+
+      .pay-actions .pay-btn {
+        width: 100%;
+        height: 42px;
+        min-height: 42px;
+        padding: 0 12px;
+        font-size: 13.5px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+      }
     }
 
     @media (max-width: 640px) {
@@ -2707,12 +2987,14 @@
       .pay-pr > .pay-ib { grid-column: 3; grid-row: 2; }
       .pay-pr > .pay-mini { grid-column: 4; grid-row: 2; }
       .pay-tools { width: 100%; }
-      #pl-modes { order: 1; width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); }
+      #pl-modes { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); }
       #pl-modes button { width: 100%; padding: 7px 4px; text-align: center; }
-      .pay-search { order: 2; width: 100%; flex: 1 1 100%; }
+      #pl-type { flex: 1; min-width: 0; }
+      .pay-tools [data-pexport] { flex-shrink: 0; }
+      .pay-search-row { padding-top: 10px; }
+      .pay-search { width: 100%; flex: 1 1 100%; }
       .pay-search input { width: 100%; min-width: 0; }
-      #pl-type { order: 3; flex: 1; min-width: 0; }
-      .pay-tools [data-pexport] { order: 4; flex-shrink: 0; }
+      .pay-match-badge { font-size: 11.5px; padding: 4px 10px; }
     }
 
     /* ---------- 6. Members: compact two-line rows on mobile ---------- */
