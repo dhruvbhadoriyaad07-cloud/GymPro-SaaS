@@ -352,11 +352,13 @@
       '2 Months': 2800,
       '3 Months': 4000,
       '6 Months': 7500,
+      'Half-Yearly': 5000,
       '1 Year': 12000,
-      'Monthly': 1500,
-      'Quarterly': 4000,
+      'Monthly': 1000,
+      'Quarterly': 2700,
       'Yearly': 12000,
-      'Annual': 12000,
+      'Annual': 9000,
+      'Personal Training (PT)': 4500,
       'Walk-in': 300
     };
 
@@ -367,22 +369,26 @@
       '3 Months': 3,
       'Quarterly': 3,
       '6 Months': 6,
+      'Half-Yearly': 6,
       '1 Year': 12,
       'Yearly': 12,
       'Annual': 12,
+      'Personal Training (PT)': 1,
       'Walk-in': 0
     };
 
     const PLAN_DEFAULT_PRICES = {
       '1 Month': 1500,
-      'Monthly': 1500,
+      'Monthly': 1000,
       '2 Months': 2500,
       '3 Months': 4000,
-      'Quarterly': 4000,
+      'Quarterly': 2700,
       '6 Months': 7500,
+      'Half-Yearly': 5000,
       '1 Year': 12000,
       'Yearly': 12000,
-      'Annual': 12000,
+      'Annual': 9000,
+      'Personal Training (PT)': 4500,
       'Walk-in': 300
     };
 
@@ -1119,6 +1125,16 @@
       let collected = 0;
 
       membersList.forEach(m => {
+        const hasPaid = typeof m.paidAmount === 'number' && !isNaN(m.paidAmount);
+        const hasPending = typeof m.pendingAmount === 'number' && !isNaN(m.pendingAmount);
+        if (hasPaid || hasPending) {
+          const pv = Number(m.planAmount) || ((Number(m.paidAmount) || 0) + (Number(m.pendingAmount) || 0)) || Number(m.amount) || planPrices[m.plan] || 1500;
+          const pd = hasPaid ? Math.max(0, Number(m.paidAmount)) : Math.max(0, pv - Math.max(0, Number(m.pendingAmount) || 0));
+          expected += pv;
+          collected += pd;
+          return;
+        }
+
         let fee = Number(m.amount) || Number(m.dueAmount) || planPrices[m.plan] || 1500;
         expected += fee;
 
@@ -1861,7 +1877,10 @@
             const isExpired = Boolean(expDateStr && days < 0) || m.status === 'expired';
             const isUnpaid = m.paymentStatus === 'unpaid' || m.paymentStatus === 'pending' || m.paymentStatus === 'due';
             const isExpiredOrUnpaid = isExpired || isUnpaid;
-            const dueAmount = (typeof resolveMemberPlanAmount === 'function') ? resolveMemberPlanAmount(m) : (Number(m.amount) || Number(m.dueAmount) || 1500);
+            const hasPendingAmt = typeof m.pendingAmount === 'number' && m.pendingAmount > 0;
+            const dueAmount = hasPendingAmt
+              ? Number(m.pendingAmount)
+              : ((typeof resolveMemberPlanAmount === 'function') ? resolveMemberPlanAmount(m) : (Number(m.amount) || Number(m.dueAmount) || 1500));
             const expDateFormatted = expDateStr ? new Date(expDateStr).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 
             const rowHighlightClass = isExpiredOrUnpaid
@@ -1870,7 +1889,8 @@
 
             let expiryPillMobile = '';
             if (isExpiredOrUnpaid) {
-              const unpaidLabel = dueAmount > 0 ? `Expired · ₹${dueAmount.toLocaleString('en-IN')} unpaid` : 'Expired';
+              const statusPrefix = isExpired ? 'Expired' : 'Due';
+              const unpaidLabel = dueAmount > 0 ? `${statusPrefix} · ₹${dueAmount.toLocaleString('en-IN')} unpaid` : 'Expired';
               expiryPillMobile = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200"><span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>${unpaidLabel}</span>`;
             } else if (days === 0) {
               expiryPillMobile = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>Today</span>`;
@@ -5841,7 +5861,11 @@
             expiry: details.validTo,
             status: computedStatus,
             amount: details.amount,
+            planAmount: details.amount,
+            paidAmount: details.amount,
+            pendingAmount: 0,
             dueAmount: details.amount,
+            paymentStatus: 'paid',
             paymentHistory: arrayUnion(...entriesToAppend),
             updatedAt: serverTimestamp()
           });
@@ -5870,7 +5894,11 @@
           expiry: details.validTo,
           status: computedStatus,
           amount: details.amount,
+          planAmount: details.amount,
+          paidAmount: details.amount,
+          pendingAmount: 0,
           dueAmount: details.amount,
+          paymentStatus: 'paid',
           paymentHistory: updatedHistory
         };
 
@@ -6695,6 +6723,16 @@
       let collected = 0;
 
       membersList.forEach(m => {
+        const hasPaid = typeof m.paidAmount === 'number' && !isNaN(m.paidAmount);
+        const hasPending = typeof m.pendingAmount === 'number' && !isNaN(m.pendingAmount);
+        if (hasPaid || hasPending) {
+          const pv = Number(m.planAmount) || ((Number(m.paidAmount) || 0) + (Number(m.pendingAmount) || 0)) || Number(m.amount) || planPrices[m.plan] || 1500;
+          const pd = hasPaid ? Math.max(0, Number(m.paidAmount)) : Math.max(0, pv - Math.max(0, Number(m.pendingAmount) || 0));
+          expected += pv;
+          collected += pd;
+          return;
+        }
+
         // Get the specific saved amount, or fallback to the plan's standard price
         let fee = Number(m.amount) || Number(m.dueAmount) || planPrices[m.plan] || 1500;
 
@@ -7135,6 +7173,8 @@
           expIso = iso(expZero);
         }
 
+        const hasExplicitPending = typeof m.pendingAmount === 'number' && !isNaN(m.pendingAmount);
+        const explicitPending = hasExplicitPending ? Math.max(0, Number(m.pendingAmount)) : null;
         const fee = getRepMemberPlanPrice(m, plans);
         const isExpiredByDate = diffDays !== null && diffDays < 0;
         const isExpiredStatus = statusLower === 'expired';
@@ -7145,9 +7185,14 @@
           ? expDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
           : '—';
 
-        // Pending Dues: expired (daysLeft < 0) or expired/unpaid plans
-        if (isExpiredByDate || isExpiredStatus || isUnpaidStatus) {
-          duesTotal += fee;
+        const effectiveDueAmount = (hasExplicitPending && explicitPending > 0) ? explicitPending : fee;
+        const shouldIncludeDue = hasExplicitPending
+          ? (explicitPending > 0 || isUnpaidStatus)
+          : (isExpiredByDate || isExpiredStatus || isUnpaidStatus);
+
+        // Pending Dues: explicit pending balance, or expired/unpaid legacy plans
+        if (shouldIncludeDue && effectiveDueAmount > 0) {
+          duesTotal += effectiveDueAmount;
           duesItems.push({
             member: m,
             docId: m.id || m.memberId || '',
@@ -7159,7 +7204,7 @@
             expIso: expIso,
             daysLeft: diffDays !== null ? diffDays : -9999,
             isExpiredByDate: isExpiredByDate || isExpiredStatus,
-            dueAmount: fee
+            dueAmount: effectiveDueAmount
           });
         } else if (!isInactiveStatus && diffDays !== null && diffDays >= 0 && diffDays <= 30) {
           // Next 30 Days Forecast: active members expiring in 0..30 days
@@ -7454,6 +7499,8 @@
                   expMeta = absDays === 1 ? 'Expired 1 day ago' : `Expired ${absDays} days ago`;
                 } else if (item.daysLeft === 0) {
                   expMeta = 'Expires today';
+                } else if (item.daysLeft > 0) {
+                  expMeta = `${item.plan} · ${item.daysLeft}d left`;
                 }
               } else if (item.isExpiredByDate) {
                 expMeta = 'Expired';

@@ -6,7 +6,7 @@
       var $ = function (s, r) { return (r || document).querySelector(s); };
       var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
       var COLORS = ['#2F6BFF', '#7C3AED', '#0EA5A4', '#E11D74', '#FF6A1F', '#0B9A55'];
-      var PRICES = { '1 Month': 1500, 'Monthly': 1500, '2 Months': 2500, '3 Months': 4000, 'Quarterly': 4000, '6 Months': 7500, '1 Year': 12000, 'Yearly': 12000, 'Annual': 12000, 'Walk-in': 300 };
+      var PRICES = { '1 Month': 1500, 'Monthly': 1000, '2 Months': 2500, '3 Months': 4000, 'Quarterly': 2700, '6 Months': 7500, 'Half-Yearly': 5000, '1 Year': 12000, 'Yearly': 12000, 'Annual': 9000, 'Personal Training (PT)': 4500, 'Walk-in': 300 };
       var TYPES = [['New Membership', '#2F6BFF'], ['Renewal', '#12B76A'], ['Walk-in', '#FF6A1F'], ['Personal Training', '#7C3AED'], ['Other', '#94A3B8']];
       var MODES = [['cash', 'Cash', '#12B76A'], ['upi', 'UPI', '#7C3AED'], ['card', 'Card', '#2F6BFF']];
       var RANGE_LABEL = { today: 'Today', week: 'Last 7 days', month: 'This month', all: 'All time' };
@@ -143,13 +143,22 @@
         var mo = sum(mL);
         var pmo = sum(all.filter(function (t) { return txDate(t).slice(0, 7) === pmk; }));
 
-        // 1. Calculate Total Cash Collected from Active Members
+        // 1. Calculate Total Cash Collected from Active / Paid Members
         var totalActiveCollected = 0, totalPlanValue = 0;
         ms.forEach(function (m) {
-          var f = fee(m);
-          totalPlanValue += f;
-          if (state(m) !== 'x') { // 'x' means expired
-            totalActiveCollected += f;
+          var hasPaid = typeof m.paidAmount === 'number' && !isNaN(m.paidAmount);
+          var hasPending = typeof m.pendingAmount === 'number' && !isNaN(m.pendingAmount);
+          if (hasPaid || hasPending) {
+            var pv = Number(m.planAmount) || ((Number(m.paidAmount) || 0) + (Number(m.pendingAmount) || 0)) || fee(m);
+            var pd = hasPaid ? Math.max(0, Number(m.paidAmount)) : Math.max(0, pv - Math.max(0, Number(m.pendingAmount) || 0));
+            totalPlanValue += pv;
+            totalActiveCollected += pd;
+          } else {
+            var f = fee(m);
+            totalPlanValue += f;
+            if (state(m) !== 'x') { // 'x' means expired
+              totalActiveCollected += f;
+            }
           }
         });
         if (window.currentPotCollected && window.currentPotCollected > 0) {
@@ -172,7 +181,20 @@
       /* ---------- Money pot ---------- */
       function pot(anim) {
         var L = mems(), expected = 0, collected = 0;
-        L.forEach(function (m) { var f = fee(m); expected += f; if (state(m) !== 'x') collected += f; });
+        L.forEach(function (m) {
+          var hasPaid = typeof m.paidAmount === 'number' && !isNaN(m.paidAmount);
+          var hasPending = typeof m.pendingAmount === 'number' && !isNaN(m.pendingAmount);
+          if (hasPaid || hasPending) {
+            var pv = Number(m.planAmount) || ((Number(m.paidAmount) || 0) + (Number(m.pendingAmount) || 0)) || fee(m);
+            var pd = hasPaid ? Math.max(0, Number(m.paidAmount)) : Math.max(0, pv - Math.max(0, Number(m.pendingAmount) || 0));
+            expected += pv;
+            collected += pd;
+          } else {
+            var f = fee(m);
+            expected += f;
+            if (state(m) !== 'x') collected += f;
+          }
+        });
         var pct = expected ? Math.min(100, Math.round(collected / expected * 100)) : 0;
         setNum($('#squid-expected-revenue'), expected, '\u20B9', '', anim);
         setNum($('#squid-pot-collected'), collected, '\u20B9', '', anim);
@@ -250,19 +272,27 @@
       /* ---------- Pending fees ---------- */
       function pending() {
         var host = $('#pay-pending'); if (!host) return;
-        var list = mems().filter(function (m) { return state(m) !== 'a'; }).sort(function (a, b) {
+        var hasDueBalance = function (m) { return Number(m.pendingAmount) > 0; };
+        var list = mems().filter(function (m) { return hasDueBalance(m) || state(m) !== 'a'; }).sort(function (a, b) {
+          var aPend = hasDueBalance(a) ? 0 : 1;
+          var bPend = hasDueBalance(b) ? 0 : 1;
+          if (aPend !== bPend) return aPend - bPend;
           var x = daysLeft(a), y = daysLeft(b); return (x === null ? -9999 : x) - (y === null ? -9999 : y);
         });
-        var over = list.filter(function (m) { return state(m) === 'x'; }), soon = list.filter(function (m) { return state(m) === 'e'; });
+        var pendingOnly = list.filter(hasDueBalance);
+        var over = list.filter(function (m) { return !hasDueBalance(m) && state(m) === 'x'; }), soon = list.filter(function (m) { return !hasDueBalance(m) && state(m) === 'e'; });
+        var overAmt = pendingOnly.length
+          ? sum(pendingOnly.map(function (m) { return { amount: Number(m.pendingAmount) || 0 }; }))
+          : sum(over.map(function (m) { return { amount: fee(m) }; }));
         var h = '<h3>Pending fees<span class="r">' + list.length + (list.length === 1 ? ' member' : ' members') + '</span></h3>';
         if (!list.length) { host.innerHTML = h + '<div class="pay-empty">Everyone is up to date. Nothing pending.</div>'; return; }
-        h += '<div class="pay-sumline"><span>Overdue <b class="x">' + inr(sum(over.map(function (m) { return { amount: fee(m) }; }))) + '</b> (' + over.length + ')</span><span>Expiring in 7 days <b>' + inr(sum(soon.map(function (m) { return { amount: fee(m) }; }))) + '</b> (' + soon.length + ')</span></div>';
+        h += '<div class="pay-sumline"><span>' + (pendingOnly.length ? 'Pending dues ' : 'Overdue ') + '<b class="x">' + inr(overAmt) + '</b> (' + (pendingOnly.length || over.length) + ')</span><span>Expiring in 7 days <b>' + inr(sum(soon.map(function (m) { return { amount: fee(m) }; }))) + '</b> (' + soon.length + ')</span></div>';
         h += list.slice(0, 6).map(function (m) {
-          var d = daysLeft(m), x = state(m) === 'x', key = m.id || m.memberId;
-          var badge = x ? (d === null ? 'No expiry' : 'Expired ' + Math.abs(d) + 'd ago') : (d === 0 ? 'Ends today' : d + 'd left');
+          var d = daysLeft(m), x = state(m) === 'x', key = m.id || m.memberId, pendAmt = Number(m.pendingAmount) || 0;
+          var badge = pendAmt > 0 ? ('Due ' + inr(pendAmt)) : (x ? (d === null ? 'No expiry' : 'Expired ' + Math.abs(d) + 'd ago') : (d === 0 ? 'Ends today' : d + 'd left'));
           return '<div class="pay-pr"><span class="pay-av" style="background:' + colorOf(m.name) + '">' + esc((m.name || 'M')[0]) + '</span>' +
-            '<div class="pay-who"><b>' + esc(m.name) + '</b><small>' + esc(m.plan || 'Plan') + ' \u00B7 ' + inr(fee(m)) + '</small></div>' +
-            '<span class="pay-due ' + (x ? 'x' : 'e') + '">' + badge + '</span>' +
+            '<div class="pay-who"><b>' + esc(m.name) + '</b><small>' + esc(m.plan || 'Plan') + ' \u00B7 ' + inr(pendAmt > 0 ? pendAmt : fee(m)) + '</small></div>' +
+            '<span class="pay-due ' + ((pendAmt > 0 || x) ? 'x' : 'e') + '">' + badge + '</span>' +
             '<button class="pay-ib" type="button" data-prem="' + esc(key) + '" title="Remind on WhatsApp" aria-label="Remind ' + esc(m.name) + ' on WhatsApp">' + WA + '</button>' +
             '<button class="pay-mini" type="button" data-pren="' + esc(key) + '">Add Fees</button></div>';
         }).join('');
