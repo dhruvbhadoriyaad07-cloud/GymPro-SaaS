@@ -65,6 +65,31 @@
     window.DEFAULT_WA_TEMPLATES = DEFAULT_WA_TEMPLATES;
     let selectedPhotoFile = null;
 
+    // ── Shared Number & Date Safety Helpers ──────────────
+    function safeFinite(val, fallback = 0) {
+      const n = Number(val);
+      return Number.isFinite(n) ? n : fallback;
+    }
+    function formatRupee(val, fallback = 0) {
+      return `₹${Math.round(safeFinite(val, fallback)).toLocaleString('en-IN')}`;
+    }
+    function parseAnyDate(raw) {
+      if (!raw) return null;
+      if (raw instanceof Date) return isNaN(raw.getTime()) ? null : raw;
+      if (typeof raw.toDate === 'function') {
+        const dt = raw.toDate();
+        return (dt && !isNaN(dt.getTime())) ? dt : null;
+      }
+      if (typeof raw.seconds === 'number' && Number.isFinite(raw.seconds)) {
+        const dt = new Date(raw.seconds * 1000);
+        return isNaN(dt.getTime()) ? null : dt;
+      }
+      const dt = new Date(raw);
+      return isNaN(dt.getTime()) ? null : dt;
+    }
+    window.safeFinite = safeFinite;
+    window.formatRupee = formatRupee;
+
     // ── Transaction Date Tracking & Today's Cash Filter Utilities ──
     function iso(d = new Date()) {
       const dateObj = d instanceof Date ? d : new Date(d);
@@ -142,7 +167,7 @@
 
     function calculateTodayRevenueFromPaymentHistory(membersList = (typeof allMembers !== 'undefined' ? allMembers : [])) {
       return getTodayPaymentHistoryEntries(membersList)
-        .reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
+        .reduce((sum, entry) => sum + Math.max(0, safeFinite(entry?.amount, 0)), 0);
     }
 
     function getMergedTodayTransactions(
@@ -196,7 +221,7 @@
         : getMergedTodayTransactions(allTransactions, allMembers);
       return targetList
         .filter(t => isToday(t))
-        .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+        .reduce((sum, t) => sum + Math.max(0, safeFinite(t?.amount, 0)), 0);
     }
 
     function by(mode, list) {
@@ -206,7 +231,7 @@
       const modeLower = (mode || '').toLowerCase().trim();
       return targetList
         .filter(t => isToday(t) && (t.mode || '').toLowerCase().trim() === modeLower)
-        .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+        .reduce((sum, t) => sum + Math.max(0, safeFinite(t?.amount, 0)), 0);
     }
 
     window.iso = iso;
@@ -235,13 +260,16 @@
 
     // ── Helper Formatting Functions ──────────────────────
     function daysLeft(dateStr) {
-      if (!dateStr) return 999;
-      const today = new Date(); today.setHours(0, 0, 0, 0);
-      const exp = new Date(dateStr); exp.setHours(0, 0, 0, 0);
-      return Math.round((exp - today) / 86400000);
+      const exp = parseAnyDate(dateStr);
+      if (!exp) return 999;
+      const todayMidnight = new Date(); todayMidnight.setHours(0, 0, 0, 0);
+      const expMidnight = new Date(exp); expMidnight.setHours(0, 0, 0, 0);
+      const diff = Math.round((expMidnight - todayMidnight) / 86400000);
+      return Number.isFinite(diff) ? diff : 999;
     }
 
     function daysLeftBadge(days) {
+      if (!Number.isFinite(Number(days))) return `<span class="badge bg-slate-100 text-slate-600 border border-slate-200 text-xs font-medium px-2.5 py-1 rounded-md">—</span>`;
       if (days < 0) return `<span class="badge bg-red-100 text-red-600 font-bold px-2.5 py-1 rounded-md text-xs">Expired</span>`;
       if (days === 0) return `<span class="badge bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold px-2.5 py-1 rounded-md">Today</span>`;
       if (days <= 3) return `<span class="badge bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold px-2.5 py-1 rounded-md">${days}d left</span>`;
@@ -254,12 +282,13 @@
     }
 
     function modeIcon(mode) {
+      const safeMode = String(mode || '').trim() || 'Cash';
       const icons = {
         UPI: `<span class="badge bg-white/[0.05] text-neutral-200 border border-white/10 backdrop-blur-sm px-2 py-0.5 text-[10px] sm:px-2.5 sm:py-1 sm:text-xs whitespace-nowrap">📲 UPI</span>`,
         Cash: `<span class="badge bg-white/[0.05] text-amber-300 border border-amber-500/30 backdrop-blur-sm px-2 py-0.5 text-[10px] sm:px-2.5 sm:py-1 sm:text-xs whitespace-nowrap">💵 Cash</span>`,
         Card: `<span class="badge bg-white/[0.05] text-neutral-200 border border-white/10 backdrop-blur-sm px-2 py-0.5 text-[10px] sm:px-2.5 sm:py-1 sm:text-xs whitespace-nowrap">💳 Card</span>`,
       };
-      return icons[mode] || `<span class="badge bg-white/[0.05] text-neutral-300 border border-white/10 backdrop-blur-sm px-2 py-0.5 text-[10px] sm:px-2.5 sm:py-1 sm:text-xs whitespace-nowrap">${mode}</span>`;
+      return icons[safeMode] || `<span class="badge bg-white/[0.05] text-neutral-300 border border-white/10 backdrop-blur-sm px-2 py-0.5 text-[10px] sm:px-2.5 sm:py-1 sm:text-xs whitespace-nowrap">${safeMode}</span>`;
     }
 
     // Format Date & Time for Recent Transactions (e.g. "07 Nov 2026 · 01:05 PM")
@@ -435,10 +464,10 @@
 
     function resolvePlanPrice(planName, rawAmount) {
       const numeric = Number(rawAmount);
-      if (!isNaN(numeric) && numeric > 0) return numeric;
+      if (Number.isFinite(numeric) && numeric > 0) return numeric;
       const lower = String(planName || '').trim().toLowerCase();
       const dynamicMatch = (allPlans || []).find(p => String(p.name || '').trim().toLowerCase() === lower);
-      if (dynamicMatch && typeof dynamicMatch.price === 'number' && dynamicMatch.price > 0) {
+      if (dynamicMatch && typeof dynamicMatch.price === 'number' && Number.isFinite(dynamicMatch.price) && dynamicMatch.price > 0) {
         return dynamicMatch.price;
       }
       if (planName && Object.prototype.hasOwnProperty.call(PLAN_DEFAULT_PRICES, planName)) {
@@ -453,11 +482,11 @@
 
     function resolveMemberPlanAmount(member, explicitAmount) {
       const explicitNum = Number(explicitAmount);
-      if (!isNaN(explicitNum) && explicitNum > 0) return explicitNum;
+      if (Number.isFinite(explicitNum) && explicitNum > 0) return explicitNum;
       const candidates = [member?.planAmount, member?.dueAmount, member?.amount];
       for (const candidate of candidates) {
         const num = Number(candidate);
-        if (!isNaN(num) && num > 0) return num;
+        if (Number.isFinite(num) && num > 0) return num;
       }
       return resolvePlanPrice(member?.plan || member?.planName, 0);
     }
@@ -608,10 +637,11 @@
 
         // Check Expiring Soon (within next 7 days from today)
         const expDateStr = m.expiryDate || m.planExpiryDate || m.expiry;
-        if (expDateStr) {
-          const expDate = new Date(expDateStr);
-          expDate.setHours(0, 0, 0, 0);
-          if (expDate.getTime() >= today.getTime() && expDate.getTime() <= in7Days.getTime()) {
+        const expDate = parseAnyDate(expDateStr);
+        if (expDate) {
+          const expZero = new Date(expDate);
+          expZero.setHours(0, 0, 0, 0);
+          if (expZero.getTime() >= today.getTime() && expZero.getTime() <= in7Days.getTime()) {
             expiringSoon++;
           }
         }
@@ -710,11 +740,13 @@
 
     // ── Real-Time UI Renderers ───────────────────────────
     function updateDashboardMembers(membersList) {
-      allMembers = membersList;
-      window.allMembers = membersList;
+      const safeMembers = Array.isArray(membersList) ? membersList : [];
+      membersList = safeMembers;
+      allMembers = safeMembers;
+      window.allMembers = safeMembers;
 
       // Update Top Dashboard Statistics Cards (Dark Theme)
-      calculateAndRenderStats(membersList);
+      calculateAndRenderStats(safeMembers);
 
       // 1. Calculate Active Members & Inactive retention data
       const totalCapacity = 400;
@@ -723,13 +755,15 @@
       const today = new Date();
       today.setHours(0, 0, 0, 0);
 
-      membersList.forEach(m => {
-        const expDateStr = m.expiryDate || m.expiry;
+      safeMembers.forEach(m => {
+        if (!m) return;
+        const expDateStr = m.expiryDate || m.planExpiryDate || m.expiry;
         let isExpired = false;
-        if (expDateStr) {
-          const expDate = new Date(expDateStr);
-          expDate.setHours(0, 0, 0, 0);
-          if (expDate.getTime() < today.getTime()) isExpired = true;
+        const expDate = parseAnyDate(expDateStr);
+        if (expDate) {
+          const expZero = new Date(expDate);
+          expZero.setHours(0, 0, 0, 0);
+          if (expZero.getTime() < today.getTime()) isExpired = true;
         }
         if (m.status === 'inactive' || m.status === 'expired' || isExpired) {
           inactiveCount++;
@@ -738,7 +772,9 @@
         }
       });
 
-      const occupancyPct = ((activeCount / totalCapacity) * 100).toFixed(1);
+      const rawOcc = totalCapacity > 0 ? Math.max(0, (activeCount / totalCapacity) * 100) : 0;
+      const occupancyPct = (Number.isFinite(rawOcc) ? rawOcc : 0).toFixed(1);
+      const occBarWidth = Math.min(100, Math.max(0, safeFinite(occupancyPct, 0)));
       const activeEl = document.getElementById('kpi-active-members');
       const inactEl = document.getElementById('stat-inactive-members');
       const occTextEl = document.getElementById('kpi-occupancy-text');
@@ -746,7 +782,7 @@
       if (activeEl) activeEl.textContent = activeCount.toLocaleString('en-IN');
       if (inactEl) inactEl.textContent = inactiveCount.toLocaleString('en-IN');
       if (occTextEl) occTextEl.textContent = `${occupancyPct}%`;
-      if (occBarEl) occBarEl.style.width = `${Math.min(occupancyPct, 100)}%`;
+      if (occBarEl) occBarEl.style.width = `${occBarWidth}%`;
 
       // 2. Calculate Expiring Categories
       let countToday = 0;
@@ -842,10 +878,10 @@
       const pWalkin = planCounts['Walk-in'];
 
       const totalForPct = totalActivePlans > 0 ? totalActivePlans : 1;
-      const pctMonthly = totalActivePlans > 0 ? ((pMonthly / totalForPct) * 100).toFixed(1) : 0;
-      const pctQuarterly = totalActivePlans > 0 ? ((pQuarterly / totalForPct) * 100).toFixed(1) : 0;
-      const pctAnnual = totalActivePlans > 0 ? ((pAnnual / totalForPct) * 100).toFixed(1) : 0;
-      const pctWalkin = totalActivePlans > 0 ? Math.max(0, 100 - pctMonthly - pctQuarterly - pctAnnual).toFixed(1) : 0;
+      const pctMonthly = totalActivePlans > 0 ? ((pMonthly / totalForPct) * 100).toFixed(1) : '0';
+      const pctQuarterly = totalActivePlans > 0 ? ((pQuarterly / totalForPct) * 100).toFixed(1) : '0';
+      const pctAnnual = totalActivePlans > 0 ? ((pAnnual / totalForPct) * 100).toFixed(1) : '0';
+      const pctWalkin = totalActivePlans > 0 ? Math.max(0, 100 - safeFinite(pctMonthly, 0) - safeFinite(pctQuarterly, 0) - safeFinite(pctAnnual, 0)).toFixed(1) : '0';
 
       const elM = document.getElementById('plan-count-monthly');
       const elQ = document.getElementById('plan-count-quarterly');
@@ -864,19 +900,19 @@
       const elPctA = document.getElementById('plan-pct-annual');
       const elPctW = document.getElementById('plan-pct-walkin');
 
-      if (elPctM) elPctM.textContent = `(${Math.round(pctMonthly)}%)`;
-      if (elPctQ) elPctQ.textContent = `(${Math.round(pctQuarterly)}%)`;
-      if (elPctA) elPctA.textContent = `(${Math.round(pctAnnual)}%)`;
-      if (elPctW) elPctW.textContent = `(${Math.round(pctWalkin)}%)`;
+      if (elPctM) elPctM.textContent = `(${Math.round(safeFinite(pctMonthly, 0))}%)`;
+      if (elPctQ) elPctQ.textContent = `(${Math.round(safeFinite(pctQuarterly, 0))}%)`;
+      if (elPctA) elPctA.textContent = `(${Math.round(safeFinite(pctAnnual, 0))}%)`;
+      if (elPctW) elPctW.textContent = `(${Math.round(safeFinite(pctWalkin, 0))}%)`;
 
       const donut = document.getElementById('donut-chart-circle');
       if (donut) {
         if (totalActivePlans === 0) {
           donut.style.background = '#e2e8f0';
         } else {
-          const stop1 = Number(pctMonthly);
-          const stop2 = stop1 + Number(pctQuarterly);
-          const stop3 = stop2 + Number(pctAnnual);
+          const stop1 = safeFinite(pctMonthly, 0);
+          const stop2 = Math.min(100, stop1 + safeFinite(pctQuarterly, 0));
+          const stop3 = Math.min(100, stop2 + safeFinite(pctAnnual, 0));
           donut.style.background = `conic-gradient(#2F6BFF 0% ${stop1}%, #818cf8 ${stop1}% ${stop2}%, #a78bfa ${stop2}% ${stop3}%, #cbd5e1 ${stop3}% 100%)`;
         }
       }
@@ -893,10 +929,11 @@
       }
 
       // 6. Update Payments Tab Dynamic Expected Revenue & Pot in real-time
-      if (typeof updatePaymentsViewData === 'function') {
-        updatePaymentsViewData(allTransactions);
+      const localUpdatePaymentsFn = (typeof updatePaymentsViewData === 'function') ? updatePaymentsViewData : null;
+      if (localUpdatePaymentsFn) {
+        localUpdatePaymentsFn(allTransactions);
       }
-      if (typeof window.updatePaymentsViewData === 'function' && window.updatePaymentsViewData !== updatePaymentsViewData) {
+      if (typeof window.updatePaymentsViewData === 'function' && window.updatePaymentsViewData !== localUpdatePaymentsFn) {
         window.updatePaymentsViewData(allTransactions);
       }
       if (typeof window.renderPaymentsPage === 'function') {
@@ -952,20 +989,22 @@
         const dateStr = m.expiryDate || m.planExpiryDate || m.expiry;
         const days = daysLeft(dateStr);
         const isDue = days <= 0;
-        const expDate = dateStr ? new Date(dateStr).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+        const parsedExp = parseAnyDate(dateStr);
+        const expDate = parsedExp ? parsedExp.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
         const mId = m.memberId || m.id || 'GYM-NEW';
-        const dueAmount = resolveMemberPlanAmount(m);
-        const safeName = (m.name || 'Member').replace(/'/g, "\\'");
+        const dueAmount = safeFinite(resolveMemberPlanAmount(m), 0);
+        const mName = String(m.name || '').trim() || 'Member';
+        const safeName = mName.replace(/'/g, "\\'");
         const safeDocId = String(m.id || mId).replace(/'/g, "\\'");
 
         return `
-        <tr class="hover:bg-slate-50/80 transition-all duration-200 member-row font-medium" data-name="${(m.name || '').toLowerCase()}" data-phone="${(m.phone || '').toLowerCase()}">
+        <tr class="hover:bg-slate-50/80 transition-all duration-200 member-row font-medium" data-name="${mName.toLowerCase()}" data-phone="${(m.phone || '').toLowerCase()}">
           <td class="py-3.5 pr-4">
             <div class="flex items-center gap-2.5">
-              <div onclick="window.openPaymentHistoryDrawer('${safeDocId}')" title="View payment history" class="w-8 h-8 rounded-full bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 text-xs font-bold shrink-0 shadow-sm cursor-pointer">${m.name ? m.name[0].toUpperCase() : 'M'}</div>
+              <div onclick="window.openPaymentHistoryDrawer('${safeDocId}')" title="View payment history" class="w-8 h-8 rounded-full bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 text-xs font-bold shrink-0 shadow-sm cursor-pointer">${mName[0].toUpperCase()}</div>
               <div>
                 <div class="flex items-center gap-2 flex-wrap">
-                  <p onclick="window.openPaymentHistoryDrawer('${safeDocId}')" title="Click to view payment history" class="text-base font-semibold text-gray-900 member-name tracking-tight cursor-pointer hover:underline">${m.name}</p>
+                  <p onclick="window.openPaymentHistoryDrawer('${safeDocId}')" title="Click to view payment history" class="text-base font-semibold text-gray-900 member-name tracking-tight cursor-pointer hover:underline">${mName}</p>
                   ${isDue ? `
                     <button type="button" onclick="window.sendWhatsAppReminder('${safeName}', '${m.phone || ''}', '${expDate}', ${dueAmount})" class="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-md transition-all duration-200 cursor-pointer shadow-sm" title="Fee is due: Send WhatsApp Fee Reminder">
                       <svg class="w-3 h-3 fill-current text-amber-600" viewBox="0 0 24 24"><path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z"/></svg>
@@ -1024,21 +1063,25 @@
           mobileList.innerHTML = filtered.map((m, idx) => {
             const dateStr = m.expiryDate || m.planExpiryDate || m.expiry;
             const days = daysLeft(dateStr);
-            const expDate = dateStr ? new Date(dateStr).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+            const parsedExp = parseAnyDate(dateStr);
+            const expDate = parsedExp ? parsedExp.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
             const mId = m.memberId || m.id || 'GYM-NEW';
-            const dueAmount = resolveMemberPlanAmount(m);
-            const safeName = (m.name || 'Member').replace(/'/g, "\\'");
+            const dueAmount = safeFinite(resolveMemberPlanAmount(m), 0);
+            const mName = String(m.name || '').trim() || 'Member';
+            const safeName = mName.replace(/'/g, "\\'");
             const safeDocId = String(m.id || mId).replace(/'/g, "\\'");
             const rowKey = 'esr-' + idx + '-' + (m.id || idx);
-            const initial = m.name ? m.name[0].toUpperCase() : 'M';
+            const initial = mName[0].toUpperCase();
 
-            const urgencyPill = days < 0
-              ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-100 text-red-600">Expired</span>`
-              : (days === 0
-                ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">Today</span>`
-                : (days <= 7
-                  ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">${days}d left</span>`
-                  : `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700">${days}d left</span>`));
+            const urgencyPill = !Number.isFinite(Number(days))
+              ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700">—</span>`
+              : (days < 0
+                ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-100 text-red-600">Expired</span>`
+                : (days === 0
+                  ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">Today</span>`
+                  : (days <= 7
+                    ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">${days}d left</span>`
+                    : `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700">${days}d left</span>`)));
 
             return `
             <div class="expiry-slim-row" data-name="${(m.name || '').toLowerCase()}" data-phone="${(m.phone || '').toLowerCase()}">
@@ -1136,30 +1179,27 @@
       let collected = 0;
 
       membersList.forEach(m => {
-        const hasPaid = typeof m.paidAmount === 'number' && !isNaN(m.paidAmount);
-        const hasPending = typeof m.pendingAmount === 'number' && !isNaN(m.pendingAmount);
+        if (!m) return;
+        const hasPaid = typeof m.paidAmount === 'number' && Number.isFinite(m.paidAmount);
+        const hasPending = typeof m.pendingAmount === 'number' && Number.isFinite(m.pendingAmount);
         if (hasPaid || hasPending) {
-          const pv = Number(m.planAmount) || ((Number(m.paidAmount) || 0) + (Number(m.pendingAmount) || 0)) || Number(m.amount) || planPrices[m.plan] || 1500;
-          const pd = hasPaid ? Math.max(0, Number(m.paidAmount)) : Math.max(0, pv - Math.max(0, Number(m.pendingAmount) || 0));
+          const pv = Math.max(0, safeFinite(m.planAmount, 0) || (safeFinite(m.paidAmount, 0) + safeFinite(m.pendingAmount, 0)) || safeFinite(m.amount, 0) || planPrices[m.plan] || 1500);
+          const pd = hasPaid ? Math.max(0, safeFinite(m.paidAmount, 0)) : Math.max(0, pv - Math.max(0, safeFinite(m.pendingAmount, 0)));
           expected += pv;
           collected += pd;
           return;
         }
 
-        let fee = Number(m.amount) || Number(m.dueAmount) || planPrices[m.plan] || 1500;
+        const fee = Math.max(0, safeFinite(m.amount, 0) || safeFinite(m.dueAmount, 0) || planPrices[m.plan] || 1500);
         expected += fee;
 
         const expDateStr = m.expiryDate || m.planExpiryDate || m.expiry;
         let isExpired = false;
-        if (expDateStr) {
-          let expDate = null;
-          if (typeof expDateStr.toDate === 'function') expDate = expDateStr.toDate();
-          else if (expDateStr.seconds) expDate = new Date(expDateStr.seconds * 1000);
-          else expDate = new Date(expDateStr);
-          if (expDate && !isNaN(expDate.getTime())) {
-            expDate.setHours(0, 0, 0, 0);
-            if (expDate.getTime() < today.getTime()) isExpired = true;
-          }
+        const expDate = parseAnyDate(expDateStr);
+        if (expDate) {
+          const expZero = new Date(expDate);
+          expZero.setHours(0, 0, 0, 0);
+          if (expZero.getTime() < today.getTime()) isExpired = true;
         }
         const s = (m.status || '').toLowerCase();
         if (s === 'active' || (!isExpired && s !== 'inactive' && s !== 'expired')) {
@@ -1167,14 +1207,16 @@
         }
       });
 
+      expected = Math.max(0, safeFinite(expected, 0));
+      collected = Math.max(0, safeFinite(collected, 0));
       window.currentPotCollected = collected;
 
       const kpiCollectedEl = document.getElementById('kpi-today-cash');
       if (kpiCollectedEl) {
-        kpiCollectedEl.textContent = `₹${collected.toLocaleString('en-IN')}`;
+        kpiCollectedEl.textContent = formatRupee(collected);
       }
 
-      const pct = expected > 0 ? Math.min(100, Math.round((collected / expected) * 100)) : 0;
+      const pct = expected > 0 ? Math.min(100, Math.max(0, Math.round((collected / expected) * 100))) : 0;
       const barEl = document.getElementById('kpi-cash-progress-bar');
       if (barEl) {
         barEl.style.width = `${pct}%`;
@@ -1188,9 +1230,10 @@
     window.updateCollectedKpi = updateCollectedKpi;
 
     function renderTodayCashBreakdown(todayTxList) {
-      const totalCashToday = (typeof total === 'function') ? total(todayTxList) : (Array.isArray(todayTxList) ? todayTxList.reduce((s, t) => s + (Number(t.amount) || 0), 0) : 0);
+      const safeTodayList = Array.isArray(todayTxList) ? todayTxList : [];
+      const totalCashToday = safeFinite((typeof total === 'function') ? total(safeTodayList) : safeTodayList.reduce((s, t) => s + Math.max(0, safeFinite(t?.amount, 0)), 0), 0);
       if (document.getElementById('detailed-total-cash')) {
-        document.getElementById('detailed-total-cash').textContent = `₹${totalCashToday.toLocaleString('en-IN')}`;
+        document.getElementById('detailed-total-cash').textContent = formatRupee(totalCashToday);
       }
 
       // Calculate Yesterday's Total Collection & Dynamic Delta
@@ -1208,7 +1251,7 @@
           ? getEntryPaymentDate(t)
           : (typeof window.getEntryPaymentDate === 'function' ? window.getEntryPaymentDate(t) : null);
         if (dt && ((typeof iso === 'function' ? iso(dt) : dt.toISOString().split('T')[0]) === yesterdayStr)) {
-          yesterdayTotal += (Number(t.amount) || 0);
+          yesterdayTotal += Math.max(0, safeFinite(t?.amount, 0));
         }
       });
 
@@ -1218,9 +1261,9 @@
         if (totalCashToday === 0 && yesterdayTotal === 0) {
           deltaEl.textContent = 'No payments yet today';
         } else if (diff > 0) {
-          deltaEl.textContent = '+₹' + diff.toLocaleString('en-IN') + ' vs yesterday';
+          deltaEl.textContent = '+' + formatRupee(diff) + ' vs yesterday';
         } else if (diff < 0) {
-          deltaEl.textContent = '-₹' + Math.abs(diff).toLocaleString('en-IN') + ' vs yesterday';
+          deltaEl.textContent = '-' + formatRupee(Math.abs(diff)) + ' vs yesterday';
         } else {
           deltaEl.textContent = 'Same as yesterday';
         }
@@ -1228,13 +1271,13 @@
 
       let breakdown = { newMemberships: 0, renewals: 0, walkIns: 0, pt: 0 };
       let modes = {
-        Cash: (typeof by === 'function') ? by('Cash', todayTxList) : 0,
-        UPI: (typeof by === 'function') ? by('UPI', todayTxList) : 0,
-        Card: (typeof by === 'function') ? by('Card', todayTxList) : 0
+        Cash: safeFinite((typeof by === 'function') ? by('Cash', safeTodayList) : 0, 0),
+        UPI: safeFinite((typeof by === 'function') ? by('UPI', safeTodayList) : 0, 0),
+        Card: safeFinite((typeof by === 'function') ? by('Card', safeTodayList) : 0, 0)
       };
 
-      todayTxList.forEach(t => {
-        const amt = Number(t.amount) || 0;
+      safeTodayList.forEach(t => {
+        const amt = Math.max(0, safeFinite(t?.amount, 0));
         const typeStr = (t.type || '').trim();
         const typeLower = typeStr.toLowerCase();
 
@@ -1292,7 +1335,7 @@
       if (lCard) lCard.textContent = `Card ${cardPct}%`;
 
       const txBadge = document.getElementById('tx-count-badge');
-      if (txBadge) txBadge.textContent = `${todayTxList.length} transactions today`;
+      if (txBadge) txBadge.textContent = `${safeTodayList.length} ${safeTodayList.length === 1 ? 'transaction' : 'transactions'} today`;
     }
 
     function formatTxTypeLabel(rawType, fallback = 'Payment') {
@@ -1330,14 +1373,15 @@
         } else {
           const sortedTx = sortTxNewestFirst(targetList);
           txListContainer.innerHTML = sortedTx.slice(0, 12).map(t => {
-            const formattedDateTime = formatTxDateTime(t.date || t.d, t.time);
-            const displayType = formatTxTypeLabel(t.type, 'Payment');
+            const txName = String(t?.name || '').trim() || 'Member';
+            const formattedDateTime = formatTxDateTime(t?.date || t?.d, t?.time);
+            const displayType = formatTxTypeLabel(t?.type, 'Payment');
             return `
           <div class="flex items-center justify-between gap-2.5 sm:gap-3 py-2.5 sm:py-3 px-2.5 sm:px-3 rounded-lg hover:bg-neutral-800/40 transition-colors">
             <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-              <div class="w-9 h-9 sm:w-10 sm:h-10 bg-neutral-800 border border-neutral-700 rounded-full flex items-center justify-center text-white font-bold text-xs shrink-0">${t.name ? t.name[0].toUpperCase() : 'T'}</div>
+              <div class="w-9 h-9 sm:w-10 sm:h-10 bg-neutral-800 border border-neutral-700 rounded-full flex items-center justify-center text-white font-bold text-xs shrink-0">${txName[0].toUpperCase()}</div>
               <div class="min-w-0 flex-1">
-                <p class="font-semibold text-sm text-slate-900 truncate">${t.name}</p>
+                <p class="font-semibold text-sm text-slate-900 truncate">${txName}</p>
                 <div class="text-[11px] sm:text-xs text-slate-500 leading-snug mt-0.5">
                   <span class="block sm:inline">${displayType}</span>
                   <span class="hidden sm:inline mx-1">·</span>
@@ -1346,8 +1390,8 @@
               </div>
             </div>
             <div class="flex flex-col-reverse sm:flex-row items-end sm:items-center gap-1 sm:gap-3 shrink-0">
-              ${modeIcon(t.mode)}
-              <span class="text-sm font-bold text-emerald-600 font-mono whitespace-nowrap">₹${Number(t.amount).toLocaleString('en-IN')}</span>
+              ${modeIcon(t?.mode)}
+              <span class="text-sm font-bold text-emerald-600 font-mono whitespace-nowrap">${formatRupee(t?.amount)}</span>
             </div>
           </div>
         `;
@@ -1463,7 +1507,7 @@
         if (currentWeeklyMode === 'revenue') {
           txList.forEach(t => {
             if (getDocDate(t) === day.dateStr) {
-              val += (Number(t.amount) || 0);
+              val += Math.max(0, safeFinite(t?.amount, 0));
             }
           });
         } else if (currentWeeklyMode === 'check-ins') {
@@ -1473,13 +1517,13 @@
 
           if (attData && attData.length > 0) {
             val = attData.filter(a => {
-              const aDate = a.date || a.d || (a.timestamp ? a.timestamp.slice(0, 10) : '');
+              const aDate = getDocDate(a);
               return aDate === day.dateStr;
             }).length;
           } else {
             membersList.forEach(m => {
-              const hist = Array.isArray(m.attendanceHistory) ? m.attendanceHistory : [];
-              if (hist.includes(day.dateStr) || m.lastCheckIn === day.dateStr) {
+              const hist = Array.isArray(m?.attendanceHistory) ? m.attendanceHistory : [];
+              if (hist.includes(day.dateStr) || m?.lastCheckIn === day.dateStr) {
                 val++;
               }
             });
@@ -1487,7 +1531,7 @@
         } else if (currentWeeklyMode === 'new joins') {
           const txJoins = txList.filter(t => {
             const tDate = getDocDate(t);
-            const typeLower = (t.type || '').toLowerCase();
+            const typeLower = (t?.type || '').toLowerCase();
             return tDate === day.dateStr && (typeLower.includes('new') || typeLower.includes('membership'));
           }).length;
 
@@ -1498,16 +1542,18 @@
           val = Math.max(txJoins, memberJoins);
         }
 
+        val = Math.max(0, safeFinite(val, 0));
         totalPeriodSum += val;
         return { ...day, val };
       });
 
+      totalPeriodSum = Math.max(0, safeFinite(totalPeriodSum, 0));
       if (subtitleEl) {
         const formattedSum = prefix + totalPeriodSum.toLocaleString('en-IN');
         subtitleEl.innerHTML = `${currentCfg.label}<span class="font-bold text-slate-800" id="weekly-chart-total">${formattedSum}</span>`;
       }
 
-      const maxVal = Math.max(...dayData.map(d => d.val), 0);
+      const maxVal = Math.max(...dayData.map(d => safeFinite(d.val, 0)), 0);
 
       if (minEl) {
         minEl.textContent = prefix + '0';
@@ -1518,11 +1564,11 @@
 
       const barsHtml = dayData.map(d => {
         let heightPct = 6;
-        if (maxVal > 0) {
-          heightPct = Math.max(10, Math.round((d.val / maxVal) * 82));
+        if (maxVal > 0 && d.val > 0) {
+          heightPct = Math.max(10, Math.min(82, Math.round((d.val / maxVal) * 82)));
         }
 
-        const valDisplay = prefix + d.val.toLocaleString('en-IN');
+        const valDisplay = prefix + safeFinite(d.val, 0).toLocaleString('en-IN');
         const badgeText = `${d.dayName} · ${valDisplay}`;
 
         if (d.isToday) {
@@ -1591,12 +1637,16 @@
     function renderActivities() {
       const feed = document.getElementById('activity-feed');
       if (!feed) return;
+      if (!Array.isArray(activities) || activities.length === 0) {
+        feed.innerHTML = `<p class="text-xs text-slate-400 py-4 text-center">No recent activity yet.</p>`;
+        return;
+      }
       feed.innerHTML = activities.slice(0, 6).map(a => `
       <div class="flex items-start gap-3 p-3 rounded-lg hover:bg-neutral-800/40 transition-colors">
-        <div class="w-9 h-9 rounded-lg bg-neutral-800 border border-neutral-700 text-neutral-200 flex items-center justify-center text-base shrink-0">${a.icon}</div>
+        <div class="w-9 h-9 rounded-lg bg-neutral-800 border border-neutral-700 text-neutral-200 flex items-center justify-center text-base shrink-0">${a.icon || '📌'}</div>
         <div class="flex-1 min-w-0">
-          <p class="text-sm text-neutral-300">${a.msg.replace(/text-gray-900/g, 'text-white')}</p>
-          <p class="text-xs text-neutral-500 mt-0.5 font-mono">${a.time}</p>
+          <p class="text-sm text-neutral-300">${String(a.msg || '').replace(/text-gray-900/g, 'text-white')}</p>
+          <p class="text-xs text-neutral-500 mt-0.5 font-mono">${a.time || ''}</p>
         </div>
       </div>`).join('');
     }
@@ -1610,13 +1660,17 @@
       const todayStr = `${todayYear}-${todayMonth}-${todayDay}`;
       const isoToday = today.toISOString().split('T')[0];
 
-      const history = Array.isArray(m.attendanceHistory) ? [...m.attendanceHistory] : [];
-      if (m.lastCheckIn && !history.includes(m.lastCheckIn)) {
+      const history = Array.isArray(m?.attendanceHistory) ? [...m.attendanceHistory] : [];
+      if (m?.lastCheckIn && !history.includes(m.lastCheckIn)) {
         history.push(m.lastCheckIn);
       }
 
-      // Filter out today and future dates
-      const pastDates = history.filter(d => typeof d === 'string' && d.length === 10 && d < todayStr && d !== isoToday).sort().reverse();
+      // Filter out today and future dates (require strict YYYY-MM-DD)
+      const pastDates = history
+        .filter(d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.trim()) && d.trim() < todayStr && d.trim() !== isoToday)
+        .map(d => d.trim())
+        .sort()
+        .reverse();
       if (pastDates.length === 0) {
         return '<span class="text-xs text-slate-400 font-medium">No visits yet</span>';
       }
@@ -1624,9 +1678,15 @@
       const lastDateStr = pastDates[0];
       const [py, pm, pd] = lastDateStr.split('-').map(Number);
       const pastMidnight = new Date(py, pm - 1, pd);
+      if (isNaN(pastMidnight.getTime())) {
+        return '<span class="text-xs text-slate-400 font-medium">No visits yet</span>';
+      }
       const todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
 
       const diffDays = Math.round((todayMidnight - pastMidnight) / 86400000);
+      if (!Number.isFinite(diffDays)) {
+        return '<span class="text-xs text-slate-400 font-medium">No visits yet</span>';
+      }
 
       if (diffDays === 1) {
         return '<span class="inline-flex items-center gap-1 text-xs font-bold text-slate-700 bg-slate-100/90 border border-slate-200/80 px-2.5 py-1 rounded-full shadow-2xs">Yesterday</span>';
@@ -1641,6 +1701,9 @@
     function formatDaysLeftPill(dateStr) {
       if (!dateStr) return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-500">No Expiry</span>';
       const days = daysLeft(dateStr);
+      if (!Number.isFinite(Number(days))) {
+        return '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-500">No Expiry</span>';
+      }
       if (days < 0) {
         return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200"><span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>Expired (${Math.abs(days)}d ago)</span>`;
       }
@@ -1888,11 +1951,12 @@
             const isExpired = Boolean(expDateStr && days < 0) || m.status === 'expired';
             const isUnpaid = m.paymentStatus === 'unpaid' || m.paymentStatus === 'pending' || m.paymentStatus === 'due';
             const isExpiredOrUnpaid = isExpired || isUnpaid;
-            const hasPendingAmt = typeof m.pendingAmount === 'number' && m.pendingAmount > 0;
+            const hasPendingAmt = typeof m.pendingAmount === 'number' && Number.isFinite(m.pendingAmount) && m.pendingAmount > 0;
             const dueAmount = hasPendingAmt
-              ? Number(m.pendingAmount)
-              : ((typeof resolveMemberPlanAmount === 'function') ? resolveMemberPlanAmount(m) : (Number(m.amount) || Number(m.dueAmount) || 1500));
-            const expDateFormatted = expDateStr ? new Date(expDateStr).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
+              ? safeFinite(m.pendingAmount, 0)
+              : safeFinite((typeof resolveMemberPlanAmount === 'function') ? resolveMemberPlanAmount(m) : (safeFinite(m.amount, 0) || safeFinite(m.dueAmount, 0) || 1500), 1500);
+            const parsedExpMob = parseAnyDate(expDateStr);
+            const expDateFormatted = parsedExpMob ? parsedExpMob.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 
             const rowHighlightClass = isExpiredOrUnpaid
               ? 'py-3 flex items-center justify-between gap-2.5 bg-rose-50/60 border-l-4 border-l-rose-500 pl-2.5 pr-2 -mx-1 rounded-r-xl'
@@ -1962,15 +2026,16 @@
       // ── Render 'Not Yet Today' Collapsible Table ──
       if (tbodyNotYet) {
         if (notYetList.length === 0) {
+          const noMembers = sourceList.length === 0 || totalActive === 0;
           tbodyNotYet.innerHTML = `
             <tr>
               <td colspan="4" class="py-10 text-center text-slate-400">
                 <div class="flex flex-col items-center justify-center gap-2">
-                  <div class="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200/60 flex items-center justify-center text-emerald-600">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                  <div class="w-10 h-10 rounded-xl ${noMembers ? 'bg-slate-100 border border-slate-200 text-slate-500' : 'bg-emerald-50 border border-emerald-200/60 text-emerald-600'} flex items-center justify-center">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${noMembers ? 'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z' : 'M5 13l4 4L19 7'}"/></svg>
                   </div>
-                  <p class="font-medium text-slate-700">All active members have checked in today! 🎉</p>
-                  <p class="text-xs text-slate-500">Every active member has come in today</p>
+                  <p class="font-medium text-slate-700">${noMembers ? 'No active members yet' : 'All active members have checked in today! 🎉'}</p>
+                  <p class="text-xs text-slate-500">${noMembers ? 'Add your first member to track daily check-ins' : 'Every active member has come in today'}</p>
                 </div>
               </td>
             </tr>
@@ -2048,13 +2113,14 @@
       // ── Render 'Not Yet Today' Mobile Slim Roster ──
       if (mobileNotYet) {
         if (notYetList.length === 0) {
+          const noMembers = sourceList.length === 0 || totalActive === 0;
           mobileNotYet.innerHTML = `
             <div class="py-8 px-4 text-center">
-              <div class="w-10 h-10 mx-auto rounded-xl bg-emerald-50 border border-emerald-200/60 flex items-center justify-center text-emerald-600 mb-2">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+              <div class="w-10 h-10 mx-auto rounded-xl ${noMembers ? 'bg-slate-100 border border-slate-200 text-slate-500' : 'bg-emerald-50 border border-emerald-200/60 text-emerald-600'} flex items-center justify-center mb-2">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${noMembers ? 'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z' : 'M5 13l4 4L19 7'}"/></svg>
               </div>
-              <p class="font-medium text-slate-700 text-sm">All active members have checked in today! 🎉</p>
-              <p class="text-xs text-slate-500 mt-0.5">Every active member has come in today</p>
+              <p class="font-medium text-slate-700 text-sm">${noMembers ? 'No active members yet' : 'All active members have checked in today! 🎉'}</p>
+              <p class="text-xs text-slate-500 mt-0.5">${noMembers ? 'Add your first member to track daily check-ins' : 'Every active member has come in today'}</p>
             </div>
           `;
         } else {
@@ -2070,7 +2136,9 @@
             const days = daysLeft(expDateStr);
 
             let daysLeftPillMobile = '';
-            if (days < 0) {
+            if (!Number.isFinite(Number(days))) {
+              daysLeftPillMobile = `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600">No Expiry</span>`;
+            } else if (days < 0) {
               daysLeftPillMobile = `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">Expired</span>`;
             } else if (days === 0) {
               daysLeftPillMobile = `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">Today</span>`;
@@ -2085,15 +2153,23 @@
             if (m.lastCheckIn && !history.includes(m.lastCheckIn)) {
               history.push(m.lastCheckIn);
             }
-            const pastDates = history.filter(d => typeof d === 'string' && d.length === 10 && d < todayStr && d !== todayStr).sort().reverse();
+            const pastDates = history
+              .filter(d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.trim()) && d.trim() < todayStr && d.trim() !== todayStr)
+              .map(d => d.trim())
+              .sort()
+              .reverse();
             if (pastDates.length > 0) {
               const lastDateStr = pastDates[0];
               const [py, pm, pd] = lastDateStr.split('-').map(Number);
               const pastMidnight = new Date(py, pm - 1, pd);
-              const todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-              const diffDays = Math.round((todayMidnight - pastMidnight) / 86400000);
-              if (diffDays === 1) shortLastVisit = 'Yesterday';
-              else if (diffDays > 1) shortLastVisit = `${diffDays}d ago`;
+              if (!isNaN(pastMidnight.getTime())) {
+                const todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+                const diffDays = Math.round((todayMidnight - pastMidnight) / 86400000);
+                if (Number.isFinite(diffDays)) {
+                  if (diffDays === 1) shortLastVisit = 'Yesterday';
+                  else if (diffDays > 1) shortLastVisit = `${diffDays}d ago`;
+                }
+              }
             }
 
             return `
@@ -2696,11 +2772,13 @@
 
       const items = list.map(m => {
         const memberId = m.memberId || m.id || 'GYM-NEW';
-        const name = m.name || 'Member';
-        const initial = name ? name[0].toUpperCase() : 'M';
-        const rawPhone = m.phone || m.phoneNumber || m.mobile || m.contact || '—';
-        const phoneDigits = String(rawPhone).replace(/\D/g, '');
-        const displayPhone = phoneDigits.length === 10 ? `+91 ${phoneDigits}` : (rawPhone.startsWith('+') ? rawPhone : `+91 ${rawPhone}`);
+        const name = String(m.name || '').trim() || 'Member';
+        const initial = name[0].toUpperCase();
+        const rawPhone = String(m.phone || m.phoneNumber || m.mobile || m.contact || '').trim();
+        const phoneDigits = rawPhone.replace(/\D/g, '');
+        const displayPhone = phoneDigits.length === 10
+          ? `+91 ${phoneDigits}`
+          : (phoneDigits ? (rawPhone.startsWith('+') ? rawPhone : `+91 ${rawPhone}`) : '—');
 
         const expiryStr = (m.expiryDate && m.planExpiryDate && m.expiryDate !== m.planExpiryDate)
           ? m.expiryDate : (m.expiryDate || m.planExpiryDate || m.expiry || '');
@@ -2742,10 +2820,10 @@
 
         if (status === 'active') {
           pillHtml = '<span class="inline-flex items-center justify-center px-2.5 py-1 text-xs font-bold bg-green-100 text-green-700 rounded-full">ACTIVE</span>';
-          daysText = `${daysRemaining != null ? daysRemaining + ' days left' : 'Active'}`;
+          daysText = Number.isFinite(daysRemaining) ? `${daysRemaining} days left` : 'Active';
         } else if (status === 'soon') {
           pillHtml = '<span class="inline-flex items-center justify-center px-2.5 py-1 text-xs font-bold bg-amber-100 text-amber-700 rounded-full">EXPIRING SOON</span>';
-          daysText = `${daysRemaining} days left`;
+          daysText = Number.isFinite(daysRemaining) ? `${daysRemaining} days left` : 'Expiring soon';
         } else {
           pillHtml = '<span class="inline-flex items-center justify-center px-2.5 py-1 text-xs font-bold bg-red-100 text-red-700 rounded-full">EXPIRED</span>';
           daysText = 'Expired';
@@ -2754,7 +2832,7 @@
         const color = getAvatarColor(name);
         const planText = m.plan || 'Monthly';
         const safeDocId = String(m.id || memberId).replace(/'/g, "\\'");
-        const planAmount = resolveMemberPlanAmount(m);
+        const planAmount = safeFinite(resolveMemberPlanAmount(m), 0);
 
         // Desktop Table Row (md:table view)
         const desktopRow = `
@@ -2994,8 +3072,11 @@
           ? `<button type="button" onclick="window.togglePlanStatus('${p.id}')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer" title="Click to toggle status"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Active</button>`
           : `<button type="button" onclick="window.togglePlanStatus('${p.id}')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-gray-100 text-gray-500 border border-gray-200 hover:bg-gray-200 transition-colors cursor-pointer" title="Click to toggle status"><span class="w-1.5 h-1.5 rounded-full bg-gray-400"></span>Inactive</button>`;
 
-        const durationText = p.durationMonths ? `${p.durationMonths} ${p.durationMonths === 1 ? 'Month' : 'Months'}` : '—';
-        const safeName = (p.name || '').replace(/'/g, "\\'");
+        const safeDuration = safeFinite(p?.durationMonths, 0);
+        const durationText = safeDuration > 0 ? `${safeDuration} ${safeDuration === 1 ? 'Month' : 'Months'}` : '—';
+        const planTitle = String(p?.name || '').trim() || 'Membership Plan';
+        const planPriceVal = Math.max(0, safeFinite(p?.price, 0));
+        const safeName = planTitle.replace(/'/g, "\\'");
 
         return `
           <tr class="hover:bg-slate-50/80 transition-colors">
@@ -3005,13 +3086,13 @@
                   ${isPT ? 'PT' : 'M'}
                 </div>
                 <div>
-                  <p class="text-sm font-bold text-gray-900">${p.name}</p>
+                  <p class="text-sm font-bold text-gray-900">${planTitle}</p>
                 </div>
               </div>
             </td>
             <td class="py-3.5 pr-4">${categoryBadge}</td>
             <td class="py-3.5 pr-4 text-sm font-medium text-gray-800 font-sans">${durationText}</td>
-            <td class="py-3.5 pr-4 text-sm font-bold text-gray-900 font-mono">₹${Number(p.price).toLocaleString('en-IN')}</td>
+            <td class="py-3.5 pr-4 text-sm font-bold text-gray-900 font-mono">${formatRupee(planPriceVal)}</td>
             <td class="py-3.5 pr-4">${statusBadge}</td>
             <td class="py-3.5 text-right">
               <div class="flex items-center justify-end gap-1.5">
@@ -3030,14 +3111,17 @@
       const mobileCards = list.map(p => {
         const isActive = (p.status === 'active' || p.isActive === true) && p.status !== 'inactive';
         const isPT = String(p.category || '').toLowerCase().includes('training') || String(p.category || '').toLowerCase().includes('pt');
-        const durationText = p.durationMonths ? `${p.durationMonths} ${p.durationMonths === 1 ? 'Month' : 'Months'}` : '—';
-        const safeName = (p.name || '').replace(/'/g, "\\'");
+        const safeDuration = safeFinite(p?.durationMonths, 0);
+        const durationText = safeDuration > 0 ? `${safeDuration} ${safeDuration === 1 ? 'Month' : 'Months'}` : '—';
+        const planTitle = String(p?.name || '').trim() || 'Membership Plan';
+        const planPriceVal = Math.max(0, safeFinite(p?.price, 0));
+        const safeName = planTitle.replace(/'/g, "\\'");
 
         return `
           <div class="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-sm space-y-3">
             <div class="flex items-start justify-between gap-3">
               <div>
-                <h4 class="text-base font-bold text-gray-900">${p.name}</h4>
+                <h4 class="text-base font-bold text-gray-900">${planTitle}</h4>
                 <div class="mt-1 flex items-center gap-2">
                   <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${isPT ? 'bg-purple-50 text-purple-700 border border-purple-200' : 'bg-blue-50 text-blue-700 border border-blue-200'}">
                     ${p.category || 'Membership'}
@@ -3053,7 +3137,7 @@
             <div class="pt-2 border-t border-slate-100 flex items-center justify-between">
               <div>
                 <p class="text-[11px] uppercase tracking-wider text-gray-400 font-semibold">Price</p>
-                <p class="text-base font-bold text-gray-900 font-mono">₹${Number(p.price).toLocaleString('en-IN')}</p>
+                <p class="text-base font-bold text-gray-900 font-mono">${formatRupee(planPriceVal)}</p>
               </div>
               <div class="flex items-center gap-1.5">
                 <button type="button" onclick="window.openPlanModal('${p.id}')" class="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer">
@@ -3118,7 +3202,10 @@
       if (renewSelect) {
         const currentVal = renewSelect.value;
         renewSelect.innerHTML = activePlans.map(p => {
-          return `<option value="${p.name}" data-months="${p.durationMonths}" data-price="${p.price}">${p.name} — ₹${Number(p.price).toLocaleString('en-IN')}</option>`;
+          const pName = String(p?.name || '').trim() || 'Plan';
+          const pPrice = Math.max(0, safeFinite(p?.price, 0));
+          const pMonths = Math.max(1, safeFinite(p?.durationMonths, 1));
+          return `<option value="${pName}" data-months="${pMonths}" data-price="${pPrice}">${pName} — ${formatRupee(pPrice)}</option>`;
         }).join('');
         if (activePlans.some(p => p.name === currentVal)) {
           renewSelect.value = currentVal;
@@ -3135,7 +3222,10 @@
       if (memberPlanSelect) {
         const currentVal = memberPlanSelect.value;
         memberPlanSelect.innerHTML = activePlans.map(p => {
-          return `<option value="${p.name}" data-months="${p.durationMonths}" data-price="${p.price}" class="bg-neutral-900 text-white">${p.name} - ₹${Number(p.price).toLocaleString('en-IN')}</option>`;
+          const pName = String(p?.name || '').trim() || 'Plan';
+          const pPrice = Math.max(0, safeFinite(p?.price, 0));
+          const pMonths = Math.max(1, safeFinite(p?.durationMonths, 1));
+          return `<option value="${pName}" data-months="${pMonths}" data-price="${pPrice}" class="bg-neutral-900 text-white">${pName} - ${formatRupee(pPrice)}</option>`;
         }).join('');
         if (activePlans.some(p => p.name === currentVal)) {
           memberPlanSelect.value = currentVal;
@@ -3152,7 +3242,10 @@
       if (editPlanSelect) {
         const currentVal = editPlanSelect.value;
         editPlanSelect.innerHTML = activePlans.map(p => {
-          return `<option value="${p.name}" data-months="${p.durationMonths}" data-price="${p.price}" class="bg-neutral-900 text-white">${p.name} - ₹${Number(p.price).toLocaleString('en-IN')}</option>`;
+          const pName = String(p?.name || '').trim() || 'Plan';
+          const pPrice = Math.max(0, safeFinite(p?.price, 0));
+          const pMonths = Math.max(1, safeFinite(p?.durationMonths, 1));
+          return `<option value="${pName}" data-months="${pMonths}" data-price="${pPrice}" class="bg-neutral-900 text-white">${pName} - ${formatRupee(pPrice)}</option>`;
         }).join('');
         if (currentVal) {
           if (!activePlans.some(p => p.name === currentVal)) {
@@ -4194,9 +4287,11 @@
       }
 
       // If auto-receipts are disabled, skip WhatsApp redirect and show standard success toast
+      const safeAmtNum = Math.max(0, safeFinite(rawAmount, 0));
+      const safeAmtStr = safeAmtNum.toLocaleString('en-IN');
       if (!isAutoReceiptsEnabled) {
         console.log(`Auto-receipts on WhatsApp are disabled in Settings. Skipping redirect for ${rawName}.`);
-        showToast(`Payment of ₹${rawAmount} recorded for ${rawName}. (WhatsApp receipt skipped)`, 'success');
+        showToast(`Payment of ₹${safeAmtStr} recorded for ${rawName}. (WhatsApp receipt skipped)`, 'success');
         return null;
       }
 
@@ -4206,7 +4301,7 @@
       const formattedExpiry = formatReceiptExpiryDate(rawExpiry);
       const id = getGymWhiteLabelIdentity();
       const sig = id.gymPhone ? `${id.gymName} (${id.gymPhone})` : id.gymName;
-      const receiptMessage = `Hi ${rawName}, ${id.gymName} mein aapki ₹${rawAmount} ki payment receive ho gayi hai. Aapka plan ${formattedExpiry} tak valid hai. Happy Workout! 🏋️‍♂️ — ${sig}`;
+      const receiptMessage = `Hi ${rawName}, ${id.gymName} mein aapki ₹${safeAmtStr} ki payment receive ho gayi hai. Aapka plan ${formattedExpiry} tak valid hai. Happy Workout! 🏋️‍♂️ — ${sig}`;
       const whatsappUrl = `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(receiptMessage)}`;
 
       if (!cleanPhone || cleanPhone.length < 10) {
@@ -4246,7 +4341,7 @@
       const rawTemplate = String(gymProfile?.whatsappReminderTemplate || '').trim() || DEFAULT_WA_TEMPLATES.en;
       const safeName = String(name || 'Member').trim() || 'Member';
       const amtNum = Number(amount);
-      const safeAmount = (!isNaN(amtNum) && amtNum > 0) ? amtNum.toLocaleString('en-IN') : String(amount || '0');
+      const safeAmount = (Number.isFinite(amtNum) && amtNum > 0) ? amtNum.toLocaleString('en-IN') : String(Number.isFinite(amtNum) ? Math.max(0, amtNum) : 0);
       const safeDueDate = String(dueDate || 'soon').trim() || 'soon';
       const safePhone = id.gymPhone || 'Gym Desk';
 
@@ -4838,12 +4933,12 @@
           ownerPhone = resolveOwnerWhatsAppPhone();
         }
 
-        const metrics = window.getDailyReportMetrics();
-        const total = metrics.totalToday;
-        const cash = metrics.cashToday;
-        const upi = metrics.upiToday;
-        const newMembers = metrics.newMembersToday;
-        let msg = `📊 *Aaj ka Gym Hissab* 📊\n\n*Total Collection:* ₹${total}\n💵 *Cash:* ₹${cash}\n📱 *UPI:* ₹${upi}\n👥 *New Admissions:* ${newMembers}\n\nGreat job today! 🚀`;
+        const metrics = (typeof window.getDailyReportMetrics === 'function' ? window.getDailyReportMetrics() : null) || {};
+        const totalAmt = Math.max(0, safeFinite(metrics.totalToday, 0));
+        const cashAmt = Math.max(0, safeFinite(metrics.cashToday, 0));
+        const upiAmt = Math.max(0, safeFinite(metrics.upiToday, 0));
+        const newMembers = Math.max(0, safeFinite(metrics.newMembersToday, 0));
+        let msg = `📊 *Aaj ka Gym Hissab* 📊\n\n*Total Collection:* ₹${totalAmt}\n💵 *Cash:* ₹${cashAmt}\n📱 *UPI:* ₹${upiAmt}\n👥 *New Admissions:* ${newMembers}\n\nGreat job today! 🚀`;
         const reportText = msg;
 
         const targetDigits = String(ownerPhone || '').replace(/\D/g, '');
@@ -4860,7 +4955,7 @@
 
         try {
           window.open(whatsappUrl, '_blank');
-          showToast(`Sending Daily Hissab (₹${metrics.totalToday.toLocaleString('en-IN')}) to owner on WhatsApp!`, 'success');
+          showToast(`Sending Daily Hissab (${formatRupee(totalAmt)}) to owner on WhatsApp!`, 'success');
         } catch (e) {
           console.error("Popup blocked when opening Daily Hissab:", e);
           showToast(`Opening Daily Hissab on WhatsApp...`, 'info');
@@ -6628,25 +6723,24 @@
       let expected = 0;
       let collected = 0;
       membersList.forEach(m => {
-        let fee = Number(m.amount) || Number(m.dueAmount) || planPrices[m.plan] || 1500;
+        if (!m) return;
+        const fee = Math.max(0, safeFinite(m.amount, 0) || safeFinite(m.dueAmount, 0) || planPrices[m.plan] || 1500);
         expected += fee;
         const expDateStr = m.expiryDate || m.planExpiryDate || m.expiry;
         let isExpired = false;
-        if (expDateStr) {
-          let expDate = null;
-          if (typeof expDateStr.toDate === 'function') expDate = expDateStr.toDate();
-          else if (expDateStr.seconds) expDate = new Date(expDateStr.seconds * 1000);
-          else expDate = new Date(expDateStr);
-          if (expDate && !isNaN(expDate.getTime())) {
-            expDate.setHours(0, 0, 0, 0);
-            if (expDate.getTime() < today.getTime()) isExpired = true;
-          }
+        const expDate = parseAnyDate(expDateStr);
+        if (expDate) {
+          const expZero = new Date(expDate);
+          expZero.setHours(0, 0, 0, 0);
+          if (expZero.getTime() < today.getTime()) isExpired = true;
         }
         const s = (m.status || '').toLowerCase();
         if (s === 'active' || (!isExpired && s !== 'inactive' && s !== 'expired')) {
           collected += fee;
         }
       });
+      expected = Math.max(0, safeFinite(expected, 0));
+      collected = Math.max(0, safeFinite(collected, 0));
       window.currentPotCollected = collected;
       return expected;
     }
@@ -6681,11 +6775,12 @@
       if (!el) return;
       const startTime = performance.now();
       const startVal = 0;
-      const target = Number(targetValue) || 0;
+      const target = Math.round(safeFinite(targetValue, 0));
+      const safeDur = Math.max(1, safeFinite(duration, 1100));
 
       function step(currentTime) {
-        const elapsed = currentTime - startTime;
-        const progress = Math.min(elapsed / duration, 1);
+        const elapsed = Math.max(0, currentTime - startTime);
+        const progress = Math.min(elapsed / safeDur, 1);
         const ease = progress === 1 ? 1 : 1 - Math.pow(2, -10 * progress);
         const current = Math.round(startVal + (target - startVal) * ease);
         el.textContent = `${prefix}${current.toLocaleString('en-IN')}`;
@@ -6700,18 +6795,24 @@
 
     // 4. Glass Gullak Money Pot: Liquid Fill Animation & Dynamic Target Tracker
     function animateSquidGamePot(pct, collected, expected, remaining, membersCount) {
+      const safePct = Math.min(100, Math.max(0, Math.round(safeFinite(pct, 0))));
+      const safeCollected = Math.max(0, safeFinite(collected, 0));
+      const safeExpected = Math.max(0, safeFinite(expected, 0));
+      const safeRemaining = Math.max(0, safeFinite(remaining, 0));
+      const safeMembersCount = Math.max(0, Math.round(safeFinite(membersCount, 0)));
+
       // Dynamic Gullak Liquid Fill Level
       if (typeof window.setGullakFill === 'function') {
-        window.setGullakFill(pct);
+        window.setGullakFill(safePct);
       }
 
       // Percentage counter
       const pctEl = document.getElementById('squid-pot-percentage');
       if (pctEl) {
         const startTime = performance.now();
-        const targetPct = pct;
+        const targetPct = safePct;
         function stepPct(currentTime) {
-          const elapsed = currentTime - startTime;
+          const elapsed = Math.max(0, currentTime - startTime);
           const progress = Math.min(elapsed / 1100, 1);
           const ease = progress === 1 ? 1 : 1 - Math.pow(2, -10 * progress);
           pctEl.textContent = `${Math.round(targetPct * ease)}%`;
@@ -6725,27 +6826,30 @@
       }
 
       // Dynamic Numbers animation
-      animateNumberCounter('squid-expected-revenue', expected, '₹', 1100);
-      animateNumberCounter('squid-pot-collected', collected, '₹', 1100);
+      animateNumberCounter('squid-expected-revenue', safeExpected, '₹', 1100);
+      animateNumberCounter('squid-pot-collected', safeCollected, '₹', 1100);
       const remEl = document.getElementById('squid-remaining-revenue');
-      if (remEl) remEl.textContent = `₹${remaining.toLocaleString('en-IN')}`;
+      if (remEl) remEl.textContent = formatRupee(safeRemaining);
 
       const membersCountEl = document.getElementById('squid-members-count');
       if (membersCountEl) {
-        membersCountEl.textContent = `${membersCount} ${membersCount === 1 ? 'Member' : 'Members'}`;
+        membersCountEl.textContent = `${safeMembersCount} ${safeMembersCount === 1 ? 'Member' : 'Members'}`;
       }
 
       // Status pill
       const statusPill = document.getElementById('squid-pot-status');
       if (statusPill) {
-        if (pct >= 100) {
+        if (safeMembersCount === 0) {
+          statusPill.textContent = "No members yet";
+          statusPill.className = "text-[11px] font-medium px-2.5 py-1 rounded-md bg-white/[0.04] border border-white/10 text-neutral-400 backdrop-blur-sm";
+        } else if (safePct >= 100) {
           statusPill.textContent = "100% Target Met";
           statusPill.className = "text-[11px] font-medium px-2.5 py-1 rounded-md bg-amber-500/20 border border-amber-500/40 text-amber-300 backdrop-blur-sm shadow-[inset_0_1px_1px_rgba(255,255,255,0.1)]";
-        } else if (pct >= 50) {
-          statusPill.textContent = `${pct}% Collected`;
+        } else if (safePct >= 50) {
+          statusPill.textContent = `${safePct}% Collected`;
           statusPill.className = "text-[11px] font-medium px-2.5 py-1 rounded-md bg-white/[0.06] border border-white/10 text-neutral-200 backdrop-blur-sm";
         } else {
-          statusPill.textContent = `${pct}% Collected`;
+          statusPill.textContent = `${safePct}% Collected`;
           statusPill.className = "text-[11px] font-medium px-2.5 py-1 rounded-md bg-white/[0.04] border border-white/10 text-neutral-400 backdrop-blur-sm";
         }
       }
@@ -6791,11 +6895,12 @@
       }
 
       tbody.innerHTML = filtered.map(t => {
-        const initial = (t.name || 'M').charAt(0).toUpperCase();
-        const amountNum = Number(t.amount || 0);
-        const timeStr = t.time || 'Today';
-        const dateStr = t.date || 'Today';
-        const typeStr = formatTxTypeLabel(t.type, 'Membership Fee');
+        const txName = String(t?.name || '').trim() || 'Member';
+        const initial = txName.charAt(0).toUpperCase();
+        const amountNum = Math.max(0, safeFinite(t?.amount, 0));
+        const timeStr = t?.time || 'Today';
+        const dateStr = t?.date || 'Today';
+        const typeStr = formatTxTypeLabel(t?.type, 'Membership Fee');
 
         return `
       <tr class="border-b border-white/5 hover:bg-white/[0.04] transition-all duration-200">
@@ -6805,8 +6910,8 @@
               ${initial}
             </div>
             <div>
-              <p class="font-bold text-white text-xs tracking-wide">${t.name || 'Anonymous'}</p>
-              <p class="text-[10px] text-neutral-500 font-mono">${t.id || 'TX-' + Math.floor(1000 + Math.random() * 9000)}</p>
+              <p class="font-bold text-white text-xs tracking-wide">${txName}</p>
+              <p class="text-[10px] text-neutral-500 font-mono">${t?.id || 'TX-' + Math.floor(1000 + Math.random() * 9000)}</p>
             </div>
           </div>
         </td>
@@ -6816,7 +6921,7 @@
           </span>
         </td>
         <td class="py-3.5 px-4">
-          ${getNeonModeBadge(t.mode)}
+          ${getNeonModeBadge(t?.mode)}
         </td>
         <td class="py-3.5 px-4 font-mono text-[11px]">
           <div class="flex flex-col">
@@ -6826,7 +6931,7 @@
         </td>
         <td class="py-3.5 px-4 text-right">
           <span class="font-bold text-white font-mono text-sm tracking-tight">
-            ₹${amountNum.toLocaleString('en-IN')}
+            ${formatRupee(amountNum)}
           </span>
         </td>
         <td class="py-3.5 px-4 text-center">
@@ -6869,30 +6974,32 @@
         ? getMergedTodayTransactions(txList, memsList)
         : txList.filter(t => (typeof isToday === 'function' ? isToday(t) : true));
 
-      const totalToday = total(todayTxList);
-      const cashTotal = by('Cash', todayTxList);
-      const upiTotal = by('UPI', todayTxList);
-      const cardTotal = by('Card', todayTxList);
+      const totalToday = safeFinite(total(todayTxList), 0);
+      const cashTotal = safeFinite(by('Cash', todayTxList), 0);
+      const upiTotal = safeFinite(by('UPI', todayTxList), 0);
+      const cardTotal = safeFinite(by('Card', todayTxList), 0);
 
       // Animate Total Counter
       animateNumberCounter('payments-total-counter', totalToday, '₹', 1200);
 
       // Update count text
       const countEl = document.getElementById('payments-today-count-text');
-      if (countEl) countEl.textContent = `${todayTxList.length} transactions recorded`;
+      if (countEl) countEl.textContent = `${todayTxList.length} ${todayTxList.length === 1 ? 'transaction' : 'transactions'} recorded`;
 
       // Update bottom mini pills
       const miniCash = document.getElementById('pot-mini-cash');
       const miniUpi = document.getElementById('pot-mini-upi');
       const miniCard = document.getElementById('pot-mini-card');
-      if (miniCash) miniCash.textContent = `₹${cashTotal.toLocaleString('en-IN')}`;
-      if (miniUpi) miniUpi.textContent = `₹${upiTotal.toLocaleString('en-IN')}`;
-      if (miniCard) miniCard.textContent = `₹${cardTotal.toLocaleString('en-IN')}`;
+      if (miniCash) miniCash.textContent = formatRupee(cashTotal);
+      if (miniUpi) miniUpi.textContent = formatRupee(upiTotal);
+      if (miniCard) miniCard.textContent = formatRupee(cardTotal);
 
       // ── DYNAMIC EXPECTED REVENUE & SQUID GAME POT ANIMATION ──
-      const expectedRevenue = calculateExpectedRevenue();
-      const actualCollected = window.currentPotCollected || totalToday;
-      const fillPercentage = expectedRevenue > 0 ? Math.min(100, Math.round((actualCollected / expectedRevenue) * 100)) : 0;
+      const expectedRevenue = Math.max(0, safeFinite(calculateExpectedRevenue(), 0));
+      const actualCollected = (Number.isFinite(window.currentPotCollected) && window.currentPotCollected > 0)
+        ? window.currentPotCollected
+        : totalToday;
+      const fillPercentage = expectedRevenue > 0 ? Math.min(100, Math.max(0, Math.round((actualCollected / expectedRevenue) * 100))) : 0;
       const remaining = Math.max(0, expectedRevenue - actualCollected);
       const membersCount = (typeof allMembers !== 'undefined' && Array.isArray(allMembers)) ? allMembers.length : 0;
 
@@ -6902,9 +7009,9 @@
       const cashAmtEl = document.getElementById('channel-cash-amount');
       const upiAmtEl = document.getElementById('channel-upi-amount');
       const cardAmtEl = document.getElementById('channel-card-amount');
-      if (cashAmtEl) cashAmtEl.textContent = `₹${cashTotal.toLocaleString('en-IN')}`;
-      if (upiAmtEl) upiAmtEl.textContent = `₹${upiTotal.toLocaleString('en-IN')}`;
-      if (cardAmtEl) cardAmtEl.textContent = `₹${cardTotal.toLocaleString('en-IN')}`;
+      if (cashAmtEl) cashAmtEl.textContent = formatRupee(cashTotal);
+      if (upiAmtEl) upiAmtEl.textContent = formatRupee(upiTotal);
+      if (cardAmtEl) cardAmtEl.textContent = formatRupee(cardTotal);
 
       const totalModes = cashTotal + upiTotal + cardTotal;
       let cashPct = 0, upiPct = 0, cardPct = 0;
@@ -6999,32 +7106,29 @@
       let collected = 0;
 
       membersList.forEach(m => {
-        const hasPaid = typeof m.paidAmount === 'number' && !isNaN(m.paidAmount);
-        const hasPending = typeof m.pendingAmount === 'number' && !isNaN(m.pendingAmount);
+        if (!m) return;
+        const hasPaid = typeof m.paidAmount === 'number' && Number.isFinite(m.paidAmount);
+        const hasPending = typeof m.pendingAmount === 'number' && Number.isFinite(m.pendingAmount);
         if (hasPaid || hasPending) {
-          const pv = Number(m.planAmount) || ((Number(m.paidAmount) || 0) + (Number(m.pendingAmount) || 0)) || Number(m.amount) || planPrices[m.plan] || 1500;
-          const pd = hasPaid ? Math.max(0, Number(m.paidAmount)) : Math.max(0, pv - Math.max(0, Number(m.pendingAmount) || 0));
+          const pv = Math.max(0, safeFinite(m.planAmount, 0) || (safeFinite(m.paidAmount, 0) + safeFinite(m.pendingAmount, 0)) || safeFinite(m.amount, 0) || planPrices[m.plan] || 1500);
+          const pd = hasPaid ? Math.max(0, safeFinite(m.paidAmount, 0)) : Math.max(0, pv - Math.max(0, safeFinite(m.pendingAmount, 0)));
           expected += pv;
           collected += pd;
           return;
         }
 
         // Get the specific saved amount, or fallback to the plan's standard price
-        let fee = Number(m.amount) || Number(m.dueAmount) || planPrices[m.plan] || 1500;
+        const fee = Math.max(0, safeFinite(m.amount, 0) || safeFinite(m.dueAmount, 0) || planPrices[m.plan] || 1500);
 
         expected += fee;
 
         const expDateStr = m.expiryDate || m.planExpiryDate || m.expiry;
         let isExpired = false;
-        if (expDateStr) {
-          let expDate = null;
-          if (typeof expDateStr.toDate === 'function') expDate = expDateStr.toDate();
-          else if (expDateStr.seconds) expDate = new Date(expDateStr.seconds * 1000);
-          else expDate = new Date(expDateStr);
-          if (expDate && !isNaN(expDate.getTime())) {
-            expDate.setHours(0, 0, 0, 0);
-            if (expDate.getTime() < today.getTime()) isExpired = true;
-          }
+        const expDate = parseAnyDate(expDateStr);
+        if (expDate) {
+          const expZero = new Date(expDate);
+          expZero.setHours(0, 0, 0, 0);
+          if (expZero.getTime() < today.getTime()) isExpired = true;
         }
         const s = (m.status || '').toLowerCase();
         if (s === 'active' || (!isExpired && s !== 'inactive' && s !== 'expired')) {
@@ -7032,6 +7136,8 @@
         }
       });
 
+      expected = Math.max(0, safeFinite(expected, 0));
+      collected = Math.max(0, safeFinite(collected, 0));
       window.currentPotCollected = collected; // Save for Money Pot UI
       return expected;
     };
@@ -7054,19 +7160,20 @@
       // Render recent transactions on dashboard
       const txListContainer = document.getElementById('transactions-list');
       if (txListContainer) {
-        if (!txList || txList.length === 0) {
+        if (targetList.length === 0) {
           txListContainer.innerHTML = `<p class="text-xs text-neutral-500 py-4 text-center font-mono">No transactions recorded yet.</p>`;
         } else {
-          const sortedTx = (typeof sortTxNewestFirst === 'function') ? sortTxNewestFirst(txList) : [...txList].reverse();
+          const sortedTx = (typeof sortTxNewestFirst === 'function') ? sortTxNewestFirst(targetList) : [...targetList].reverse();
           txListContainer.innerHTML = sortedTx.slice(0, 12).map(t => {
-            const formattedDateTime = (typeof formatTxDateTime === 'function') ? formatTxDateTime(t.date || t.d, t.time) : (t.date || '');
-            const displayType = formatTxTypeLabel(t.type, 'Payment');
+            const txName = String(t?.name || '').trim() || 'Member';
+            const formattedDateTime = (typeof formatTxDateTime === 'function') ? formatTxDateTime(t?.date || t?.d, t?.time) : (t?.date || 'Today');
+            const displayType = formatTxTypeLabel(t?.type, 'Payment');
             return `
             <div class="flex items-center justify-between gap-2.5 sm:gap-3 py-2.5 sm:py-3 px-2.5 sm:px-3 rounded-lg hover:bg-neutral-800/40 transition-colors">
               <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-                <div class="w-9 h-9 sm:w-10 sm:h-10 bg-neutral-800 border border-neutral-700 rounded-full flex items-center justify-center text-white font-bold text-xs shrink-0">${t.name ? t.name[0].toUpperCase() : 'T'}</div>
+                <div class="w-9 h-9 sm:w-10 sm:h-10 bg-neutral-800 border border-neutral-700 rounded-full flex items-center justify-center text-white font-bold text-xs shrink-0">${txName[0].toUpperCase()}</div>
                 <div class="min-w-0 flex-1">
-                  <p class="font-semibold text-sm text-slate-900 truncate">${t.name}</p>
+                  <p class="font-semibold text-sm text-slate-900 truncate">${txName}</p>
                   <div class="text-[11px] sm:text-xs text-slate-500 leading-snug mt-0.5">
                     <span class="block sm:inline">${displayType}</span>
                     <span class="hidden sm:inline mx-1">·</span>
@@ -7075,8 +7182,8 @@
                 </div>
               </div>
               <div class="flex flex-col-reverse sm:flex-row items-end sm:items-center gap-1 sm:gap-3 shrink-0">
-                ${(typeof modeIcon === 'function') ? modeIcon(t.mode) : ''}
-                <span class="text-sm font-bold text-emerald-600 font-mono whitespace-nowrap">₹${Number(t.amount).toLocaleString('en-IN')}</span>
+                ${(typeof modeIcon === 'function') ? modeIcon(t?.mode) : ''}
+                <span class="text-sm font-bold text-emerald-600 font-mono whitespace-nowrap">${formatRupee(t?.amount)}</span>
               </div>
             </div>
           `;
@@ -7084,8 +7191,9 @@
         }
       }
 
-      if (typeof updatePaymentsViewData === 'function') updatePaymentsViewData(txList);
-      if (typeof window.updatePaymentsViewData === 'function' && window.updatePaymentsViewData !== updatePaymentsViewData) {
+      const localUpdatePaymentsFn = (typeof updatePaymentsViewData === 'function') ? updatePaymentsViewData : null;
+      if (localUpdatePaymentsFn) localUpdatePaymentsFn(txList);
+      if (typeof window.updatePaymentsViewData === 'function' && window.updatePaymentsViewData !== localUpdatePaymentsFn) {
         window.updatePaymentsViewData(txList);
       }
       if (typeof window.renderPaymentsPage === 'function') {
@@ -7104,16 +7212,18 @@
       const todayTxList = (typeof getMergedTodayTransactions === 'function')
         ? getMergedTodayTransactions(txList, memsList)
         : txList.filter(t => (typeof isToday === 'function' ? isToday(t) : true));
-      const totalAll = (typeof total === 'function') ? total(todayTxList) : window.total(todayTxList);
+      const totalAll = safeFinite((typeof total === 'function') ? total(todayTxList) : window.total(todayTxList), 0);
 
       if (typeof animateNumberCounter === 'function') {
         animateNumberCounter('payments-total-counter', totalAll, '₹', 1200);
       }
 
-      const expectedRevenue = (typeof calculateExpectedRevenue === 'function') ? calculateExpectedRevenue() : (typeof window.calculateExpectedRevenue === 'function' ? window.calculateExpectedRevenue() : 0);
-      const actualCollected = window.currentPotCollected || totalAll;
+      const expectedRevenue = Math.max(0, safeFinite((typeof calculateExpectedRevenue === 'function') ? calculateExpectedRevenue() : (typeof window.calculateExpectedRevenue === 'function' ? window.calculateExpectedRevenue() : 0), 0));
+      const actualCollected = (Number.isFinite(window.currentPotCollected) && window.currentPotCollected > 0)
+        ? window.currentPotCollected
+        : totalAll;
 
-      const fillPercentage = expectedRevenue > 0 ? Math.min(100, Math.round((actualCollected / expectedRevenue) * 100)) : 0;
+      const fillPercentage = expectedRevenue > 0 ? Math.min(100, Math.max(0, Math.round((actualCollected / expectedRevenue) * 100))) : 0;
       const remaining = Math.max(0, expectedRevenue - actualCollected);
       const membersCount = memsList.length;
 
@@ -7122,25 +7232,25 @@
       }
 
       const countEl = document.getElementById('payments-today-count-text');
-      if (countEl) countEl.textContent = `${todayTxList.length} transactions recorded`;
+      if (countEl) countEl.textContent = `${todayTxList.length} ${todayTxList.length === 1 ? 'transaction' : 'transactions'} recorded`;
 
-      const cashTotal = (typeof by === 'function') ? by('Cash', todayTxList) : window.by('Cash', todayTxList);
-      const upiTotal = (typeof by === 'function') ? by('UPI', todayTxList) : window.by('UPI', todayTxList);
-      const cardTotal = (typeof by === 'function') ? by('Card', todayTxList) : window.by('Card', todayTxList);
+      const cashTotal = safeFinite((typeof by === 'function') ? by('Cash', todayTxList) : window.by('Cash', todayTxList), 0);
+      const upiTotal = safeFinite((typeof by === 'function') ? by('UPI', todayTxList) : window.by('UPI', todayTxList), 0);
+      const cardTotal = safeFinite((typeof by === 'function') ? by('Card', todayTxList) : window.by('Card', todayTxList), 0);
 
       const miniCash = document.getElementById('pot-mini-cash');
       const miniUpi = document.getElementById('pot-mini-upi');
       const miniCard = document.getElementById('pot-mini-card');
-      if (miniCash) miniCash.textContent = `₹${cashTotal.toLocaleString('en-IN')}`;
-      if (miniUpi) miniUpi.textContent = `₹${upiTotal.toLocaleString('en-IN')}`;
-      if (miniCard) miniCard.textContent = `₹${cardTotal.toLocaleString('en-IN')}`;
+      if (miniCash) miniCash.textContent = formatRupee(cashTotal);
+      if (miniUpi) miniUpi.textContent = formatRupee(upiTotal);
+      if (miniCard) miniCard.textContent = formatRupee(cardTotal);
 
       const cashAmtEl = document.getElementById('channel-cash-amount');
       const upiAmtEl = document.getElementById('channel-upi-amount');
       const cardAmtEl = document.getElementById('channel-card-amount');
-      if (cashAmtEl) cashAmtEl.textContent = `₹${cashTotal.toLocaleString('en-IN')}`;
-      if (upiAmtEl) upiAmtEl.textContent = `₹${upiTotal.toLocaleString('en-IN')}`;
-      if (cardAmtEl) cardAmtEl.textContent = `₹${cardTotal.toLocaleString('en-IN')}`;
+      if (cashAmtEl) cashAmtEl.textContent = formatRupee(cashTotal);
+      if (upiAmtEl) upiAmtEl.textContent = formatRupee(upiTotal);
+      if (cardAmtEl) cardAmtEl.textContent = formatRupee(cardTotal);
 
       const totalModes = cashTotal + upiTotal + cardTotal;
       let cashPct = 0, upiPct = 0, cardPct = 0;
@@ -7291,7 +7401,7 @@
     }
 
     function formatRepCompactRupee(amount) {
-      const n = Number(amount) || 0;
+      const n = safeFinite(amount, 0);
       if (n <= 0) return '₹0';
       if (n >= 1000) {
         const k = Math.round(n / 100) / 10;
@@ -7348,7 +7458,7 @@
       transactions.forEach(t => {
         if (!t) return;
         const amt = Number(t.amount);
-        const safeAmt = (!isNaN(amt) && amt > 0) ? amt : 0;
+        const safeAmt = (Number.isFinite(amt) && amt > 0) ? amt : 0;
         const dt = (typeof getEntryPaymentDate === 'function')
           ? getEntryPaymentDate(t)
           : parseRepDate(t.paymentDate || t.d || t.date || t.timestamp || t.createdAt);
@@ -7449,9 +7559,9 @@
           expIso = iso(expZero);
         }
 
-        const hasExplicitPending = typeof m.pendingAmount === 'number' && !isNaN(m.pendingAmount);
-        const explicitPending = hasExplicitPending ? Math.max(0, Number(m.pendingAmount)) : null;
-        const fee = getRepMemberPlanPrice(m, plans);
+        const hasExplicitPending = typeof m.pendingAmount === 'number' && Number.isFinite(m.pendingAmount);
+        const explicitPending = hasExplicitPending ? Math.max(0, safeFinite(m.pendingAmount, 0)) : null;
+        const fee = Math.max(0, safeFinite(getRepMemberPlanPrice(m, plans), 0));
         const isExpiredByDate = diffDays !== null && diffDays < 0;
         const isExpiredStatus = statusLower === 'expired';
         const isUnpaidStatus = payStatusLower === 'unpaid' || payStatusLower === 'pending' || payStatusLower === 'due';
@@ -7531,7 +7641,7 @@
           if (expIso) {
             postExpiryVisits = uniqueDates.filter(d => d > expIso).length;
           }
-          const explicitUnpaidVisits = Number(m.unpaidVisits) || 0;
+          const explicitUnpaidVisits = Math.max(0, safeFinite(m.unpaidVisits, 0));
           const unpaidVisitsCount = Math.max(postExpiryVisits, explicitUnpaidVisits, checkedInToday ? 1 : 0);
 
           if (unpaidVisitsCount > 0) {
@@ -7611,21 +7721,24 @@
 
       // KPI Card 1: Monthly Collection & 3-segment bar
       const colEl = document.getElementById('rep-kpi-collected');
-      if (colEl) colEl.textContent = `₹${data.monthly.total.toLocaleString('en-IN')}`;
+      if (colEl) colEl.textContent = formatRupee(data.monthly.total);
       const barCash = document.getElementById('rep-bar-cash');
       const barUpi = document.getElementById('rep-bar-upi');
       const barCard = document.getElementById('rep-bar-card');
-      if (barCash) { barCash.style.width = `${data.monthly.cashPct}%`; barCash.title = `Cash ${data.monthly.cashPct}%`; }
-      if (barUpi) { barUpi.style.width = `${data.monthly.upiPct}%`; barUpi.title = `UPI ${data.monthly.upiPct}%`; }
-      if (barCard) { barCard.style.width = `${data.monthly.cardPct}%`; barCard.title = `Card ${data.monthly.cardPct}%`; }
+      const repCashPct = Math.min(100, Math.max(0, safeFinite(data.monthly.cashPct, 0)));
+      const repUpiPct = Math.min(100, Math.max(0, safeFinite(data.monthly.upiPct, 0)));
+      const repCardPct = Math.min(100, Math.max(0, safeFinite(data.monthly.cardPct, 0)));
+      if (barCash) { barCash.style.width = `${repCashPct}%`; barCash.title = `Cash ${repCashPct}%`; }
+      if (barUpi) { barUpi.style.width = `${repUpiPct}%`; barUpi.title = `UPI ${repUpiPct}%`; }
+      if (barCard) { barCard.style.width = `${repCardPct}%`; barCard.title = `Card ${repCardPct}%`; }
       const modeSplitEl = document.getElementById('rep-kpi-mode-split');
       if (modeSplitEl) {
-        modeSplitEl.textContent = `Cash: ₹${data.monthly.cash.toLocaleString('en-IN')} · UPI: ₹${data.monthly.upi.toLocaleString('en-IN')} · Card: ₹${data.monthly.card.toLocaleString('en-IN')}`;
+        modeSplitEl.textContent = `Cash: ${formatRupee(data.monthly.cash)} · UPI: ${formatRupee(data.monthly.upi)} · Card: ${formatRupee(data.monthly.card)}`;
       }
 
       // KPI Card 2: Pending Fees
       const duesEl = document.getElementById('rep-kpi-dues');
-      if (duesEl) duesEl.textContent = `₹${data.dues.total.toLocaleString('en-IN')}`;
+      if (duesEl) duesEl.textContent = formatRupee(data.dues.total);
       const duesCountEl = document.getElementById('rep-kpi-dues-count');
       if (duesCountEl) {
         duesCountEl.textContent = `${data.dues.count} ${data.dues.count === 1 ? 'Member' : 'Members'} unpaid`;
@@ -7633,7 +7746,7 @@
 
       // KPI Card 3: Next 30 Days Fees
       const forecastEl = document.getElementById('rep-kpi-forecast');
-      if (forecastEl) forecastEl.textContent = `₹${data.forecast.total.toLocaleString('en-IN')}`;
+      if (forecastEl) forecastEl.textContent = formatRupee(data.forecast.total);
       const forecastCountEl = document.getElementById('rep-kpi-forecast-count');
       if (forecastCountEl) {
         forecastCountEl.textContent = `From ${data.forecast.count} ${data.forecast.count === 1 ? 'member' : 'members'}`;
@@ -7643,27 +7756,27 @@
       const mTotalEl = document.getElementById('rep-morning-total');
       const mSplitEl = document.getElementById('rep-morning-split');
       const mChkEl = document.getElementById('rep-morning-checkins');
-      if (mTotalEl) mTotalEl.textContent = `₹${data.shifts.morning.total.toLocaleString('en-IN')}`;
+      if (mTotalEl) mTotalEl.textContent = formatRupee(data.shifts.morning.total);
       if (mSplitEl) {
-        const cardPart = data.shifts.morning.card > 0 ? ` · Card ₹${data.shifts.morning.card.toLocaleString('en-IN')}` : '';
-        mSplitEl.textContent = `Cash ₹${data.shifts.morning.cash.toLocaleString('en-IN')} · UPI ₹${data.shifts.morning.upi.toLocaleString('en-IN')}${cardPart}`;
+        const cardPart = data.shifts.morning.card > 0 ? ` · Card ${formatRupee(data.shifts.morning.card)}` : '';
+        mSplitEl.textContent = `Cash ${formatRupee(data.shifts.morning.cash)} · UPI ${formatRupee(data.shifts.morning.upi)}${cardPart}`;
       }
       if (mChkEl) mChkEl.textContent = `${data.shifts.morning.checkins} ${data.shifts.morning.checkins === 1 ? 'Member came' : 'Members came'}`;
 
       const eTotalEl = document.getElementById('rep-evening-total');
       const eSplitEl = document.getElementById('rep-evening-split');
       const eChkEl = document.getElementById('rep-evening-checkins');
-      if (eTotalEl) eTotalEl.textContent = `₹${data.shifts.evening.total.toLocaleString('en-IN')}`;
+      if (eTotalEl) eTotalEl.textContent = formatRupee(data.shifts.evening.total);
       if (eSplitEl) {
-        const cardPart = data.shifts.evening.card > 0 ? ` · Card ₹${data.shifts.evening.card.toLocaleString('en-IN')}` : '';
-        eSplitEl.textContent = `Cash ₹${data.shifts.evening.cash.toLocaleString('en-IN')} · UPI ₹${data.shifts.evening.upi.toLocaleString('en-IN')}${cardPart}`;
+        const cardPart = data.shifts.evening.card > 0 ? ` · Card ${formatRupee(data.shifts.evening.card)}` : '';
+        eSplitEl.textContent = `Cash ${formatRupee(data.shifts.evening.cash)} · UPI ${formatRupee(data.shifts.evening.upi)}${cardPart}`;
       }
       if (eChkEl) eChkEl.textContent = `${data.shifts.evening.checkins} ${data.shifts.evening.checkins === 1 ? 'Member came' : 'Members came'}`;
 
       const offNoteEl = document.getElementById('rep-offhours-note');
       if (offNoteEl) {
         if (data.shifts.offhours.total > 0 || data.shifts.offhours.checkins > 0) {
-          offNoteEl.textContent = `Other Time (Afternoon / Night): ₹${data.shifts.offhours.total.toLocaleString('en-IN')} collected · ${data.shifts.offhours.checkins} ${data.shifts.offhours.checkins === 1 ? 'member' : 'members'}`;
+          offNoteEl.textContent = `Other Time (Afternoon / Night): ${formatRupee(data.shifts.offhours.total)} collected · ${data.shifts.offhours.checkins} ${data.shifts.offhours.checkins === 1 ? 'member' : 'members'}`;
           offNoteEl.classList.remove('hidden');
         } else {
           offNoteEl.classList.add('hidden');
@@ -7701,7 +7814,7 @@
             : 'text-xs font-semibold text-slate-500 pt-1';
 
           return `
-            <div class="flex flex-col items-center justify-end h-full gap-1.5 min-w-0" title="${escapeRepHtml(b.label)} ${b.year}: ₹${b.amount.toLocaleString('en-IN')}">
+            <div class="flex flex-col items-center justify-end h-full gap-1.5 min-w-0" title="${escapeRepHtml(b.label)} ${b.year}: ${formatRupee(b.amount)}">
               <div class="w-full flex-1 flex flex-col items-center justify-end min-h-0">
                 <span class="${topValCls}">${escapeRepHtml(b.compactLabel)}</span>
                 <div ${barVisual}></div>
@@ -7762,22 +7875,24 @@
             const safeJsPhone = escapeRepJsArg(item.phone || '');
             const safeJsExp = escapeRepJsArg(item.expDateFormatted || '—');
             const safeJsDocId = escapeRepJsArg(item.docId || item.memberId || '');
-            const dueAmtNum = Number(item.dueAmount) || 0;
+            const dueAmtNum = Math.max(0, safeFinite(item?.dueAmount, 0));
 
             let metaHtml = '';
             if (activeTab === 'unpaid') {
-              const visitsWord = item.unpaidVisits === 1 ? 'unpaid visit' : 'unpaid visits';
-              metaHtml = `<p class="text-xs text-slate-500 font-medium leading-snug mt-0.5 break-words">${escapeRepHtml(item.memberId)} · ${item.unpaidVisits} ${visitsWord} · ${escapeRepHtml(item.isExpiredLabel || 'Expired')}</p>`;
+              const safeVisits = Math.max(0, Math.round(safeFinite(item?.unpaidVisits, 0)));
+              const visitsWord = safeVisits === 1 ? 'unpaid visit' : 'unpaid visits';
+              metaHtml = `<p class="text-xs text-slate-500 font-medium leading-snug mt-0.5 break-words">${escapeRepHtml(item.memberId)} · ${safeVisits} ${visitsWord} · ${escapeRepHtml(item.isExpiredLabel || 'Expired')}</p>`;
             } else {
               let expMeta = 'Unpaid Plan';
-              if (item.daysLeft !== -9999) {
-                const absDays = Math.abs(item.daysLeft);
-                if (item.daysLeft < 0) {
+              const itemDaysLeft = Number(item?.daysLeft);
+              if (Number.isFinite(itemDaysLeft) && itemDaysLeft !== -9999) {
+                const absDays = Math.abs(itemDaysLeft);
+                if (itemDaysLeft < 0) {
                   expMeta = absDays === 1 ? 'Expired 1 day ago' : `Expired ${absDays} days ago`;
-                } else if (item.daysLeft === 0) {
+                } else if (itemDaysLeft === 0) {
                   expMeta = 'Expires today';
-                } else if (item.daysLeft > 0) {
-                  expMeta = `${item.plan} · ${item.daysLeft}d left`;
+                } else if (itemDaysLeft > 0) {
+                  expMeta = `${item.plan || 'Plan'} · ${itemDaysLeft}d left`;
                 }
               } else if (item.isExpiredByDate) {
                 expMeta = 'Expired';
@@ -7785,7 +7900,7 @@
               metaHtml = `
                 <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 mt-1 text-xs leading-snug">
                   <span class="text-slate-500 font-medium">${escapeRepHtml(item.memberId)} · ${escapeRepHtml(expMeta)}</span>
-                  <span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200/80 text-[11px] font-bold whitespace-nowrap">₹${dueAmtNum.toLocaleString('en-IN')} Due</span>
+                  <span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200/80 text-[11px] font-bold whitespace-nowrap">${formatRupee(dueAmtNum)} Due</span>
                 </div>
               `;
             }

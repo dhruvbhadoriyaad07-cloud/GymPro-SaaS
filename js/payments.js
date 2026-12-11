@@ -21,16 +21,31 @@
       var lastPct = -1;
 
       /* ---------- helpers ---------- */
-      var inr = function (n) { return '\u20B9' + Math.round(Number(n) || 0).toLocaleString('en-IN'); };
+      var safeNum = function (n, fallback) { var v = Number(n); return Number.isFinite(v) ? v : (fallback || 0); };
+      var inr = function (n) { return '\u20B9' + Math.round(safeNum(n, 0)).toLocaleString('en-IN'); };
       var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
       var pad = function (n) { return String(n).padStart(2, '0'); };
-      function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+      function iso(d) {
+        var dt = d instanceof Date ? d : new Date(d || Date.now());
+        if (isNaN(dt.getTime())) dt = new Date();
+        return dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate());
+      }
       function today() { var d = new Date(); d.setHours(0, 0, 0, 0); return d; }
       function addDays(d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return x; }
-      function fmt(d) { if (typeof d === 'string') d = new Date(d.slice(0, 10) + 'T00:00:00'); return d ? d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '\u2014'; }
+      function fmt(d) {
+        if (!d) return '\u2014';
+        if (typeof d === 'string') {
+          var clean = d.trim();
+          if (!clean || clean === '\u2014') return '\u2014';
+          d = new Date(clean.slice(0, 10) + 'T00:00:00');
+        }
+        return (d instanceof Date && !isNaN(d.getTime()))
+          ? d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+          : '\u2014';
+      }
       function txs() { return Array.isArray(window.allTransactions) ? window.allTransactions : []; }
       function mems() { return Array.isArray(window.allMembers) ? window.allMembers : []; }
-      function sum(l) { return l.reduce(function (a, t) { return a + (Number(t.amount) || 0); }, 0); }
+      function sum(l) { return (Array.isArray(l) ? l : []).reduce(function (a, t) { return a + safeNum(t && t.amount, 0); }, 0); }
       function txDate(t) {
         if (!t) return '';
         if (typeof window.getEntryPaymentDate === 'function') {
@@ -78,8 +93,9 @@
         return true;
       }
       function fee(m) {
-        if (typeof window.resolveMemberPlanAmount === 'function') return window.resolveMemberPlanAmount(m);
-        return Number(m.planAmount) || Number(m.dueAmount) || Number(m.amount) || PRICES[m.plan] || 1500;
+        if (!m) return 1500;
+        if (typeof window.resolveMemberPlanAmount === 'function') return Math.max(0, safeNum(window.resolveMemberPlanAmount(m), 1500));
+        return Math.max(0, safeNum(m.planAmount, 0) || safeNum(m.dueAmount, 0) || safeNum(m.amount, 0) || PRICES[m.plan] || 1500);
       }
       function expOf(m) {
         var v = m.expiryDate || m.planExpiryDate || m.expiry; if (!v) return null;
@@ -111,17 +127,18 @@
         clearTimeout(toast.t); toast.t = setTimeout(function () { t.classList.add('translate-y-20', 'opacity-0'); }, 3200);
       }
       function setNum(el, to, pre, suf, anim) {
-        if (!el) return; to = Math.round(to); pre = pre || ''; suf = suf || '';
-        var from = +el.dataset.v || 0; el.dataset.v = to;
+        if (!el) return; to = Math.round(safeNum(to, 0)); pre = pre || ''; suf = suf || '';
+        var from = safeNum(el.dataset.v, 0); el.dataset.v = to;
         if (!anim || from === to) { el.textContent = pre + to.toLocaleString('en-IN') + suf; return; }
         var t0 = performance.now();
-        (function step(t) { var p = Math.min((t - t0) / 900, 1), e = 1 - Math.pow(1 - p, 3); el.textContent = pre + Math.round(from + (to - from) * e).toLocaleString('en-IN') + suf; if (p < 1) requestAnimationFrame(step); })(t0);
+        (function step(t) { var p = Math.min(Math.max(0, (t - t0) / 900), 1), e = 1 - Math.pow(1 - p, 3); el.textContent = pre + Math.round(from + (to - from) * e).toLocaleString('en-IN') + suf; if (p < 1) requestAnimationFrame(step); })(t0);
       }
       function delta(cur, prev, txt) {
-        if (!cur && !prev) return '<span class="pay-chip flat">No payments yet</span>';
-        if (!prev) return '<span class="pay-chip up">New</span>';
+        cur = safeNum(cur, 0); prev = safeNum(prev, 0);
+        if (cur <= 0 && prev <= 0) return '<span class="pay-chip flat">No payments yet</span>';
+        if (prev <= 0) return '<span class="pay-chip up">New</span>';
         var p = Math.round((cur - prev) / prev * 100);
-        if (p === 0) return '<span class="pay-chip flat">Same ' + txt + '</span>';
+        if (!Number.isFinite(p) || p === 0) return '<span class="pay-chip flat">Same ' + txt + '</span>';
         return '<span class="pay-chip ' + (p > 0 ? 'up' : 'down') + '">' + (p > 0 ? '\u25B2 ' : '\u25BC ') + Math.abs(p) + '% ' + txt + '</span>';
       }
 
@@ -146,11 +163,12 @@
         // 1. Calculate Total Cash Collected from Active / Paid Members
         var totalActiveCollected = 0, totalPlanValue = 0;
         ms.forEach(function (m) {
-          var hasPaid = typeof m.paidAmount === 'number' && !isNaN(m.paidAmount);
-          var hasPending = typeof m.pendingAmount === 'number' && !isNaN(m.pendingAmount);
+          if (!m) return;
+          var hasPaid = typeof m.paidAmount === 'number' && Number.isFinite(m.paidAmount);
+          var hasPending = typeof m.pendingAmount === 'number' && Number.isFinite(m.pendingAmount);
           if (hasPaid || hasPending) {
-            var pv = Number(m.planAmount) || ((Number(m.paidAmount) || 0) + (Number(m.pendingAmount) || 0)) || fee(m);
-            var pd = hasPaid ? Math.max(0, Number(m.paidAmount)) : Math.max(0, pv - Math.max(0, Number(m.pendingAmount) || 0));
+            var pv = Math.max(0, safeNum(m.planAmount, 0) || (safeNum(m.paidAmount, 0) + safeNum(m.pendingAmount, 0)) || fee(m));
+            var pd = hasPaid ? Math.max(0, safeNum(m.paidAmount, 0)) : Math.max(0, pv - Math.max(0, safeNum(m.pendingAmount, 0)));
             totalPlanValue += pv;
             totalActiveCollected += pd;
           } else {
@@ -161,16 +179,17 @@
             }
           }
         });
-        if (window.currentPotCollected && window.currentPotCollected > 0) {
+        if (Number.isFinite(window.currentPotCollected) && window.currentPotCollected > 0) {
           totalActiveCollected = window.currentPotCollected;
         }
-        var pct = totalPlanValue ? Math.min(100, Math.round(totalActiveCollected / totalPlanValue * 100)) : 0;
+        var pct = totalPlanValue > 0 ? Math.min(100, Math.max(0, Math.round(totalActiveCollected / totalPlanValue * 100))) : 0;
 
         var card = function (cls, ic, label, val, chip, small) {
-          return '<div class="pay-k ' + cls + '"><span class="ic"><svg viewBox="0 0 24 24"><path d="' + ic + '"/></svg></span><div class="l">' + label + '</div><b data-to="' + Math.round(val) + '">' + inr(val) + '</b>' + (chip || '') + '<small>' + small + '</small></div>';
+          var safeVal = Math.round(safeNum(val, 0));
+          return '<div class="pay-k ' + cls + '"><span class="ic"><svg viewBox="0 0 24 24"><path d="' + ic + '"/></svg></span><div class="l">' + label + '</div><b data-to="' + safeVal + '">' + inr(safeVal) + '</b>' + (chip || '') + '<small>' + small + '</small></div>';
         };
         var host = $('#pay-kpis'); if (!host) return;
-        var todayVal = (typeof window.total === 'function') ? window.total(td) : sum(td);
+        var todayVal = safeNum((typeof window.total === 'function') ? window.total(td) : sum(td), 0);
         host.innerHTML =
           card('hero', ICON.inr, 'Collected today', todayVal, delta(todayVal, yd, 'vs yesterday'), td.length + (td.length === 1 ? ' payment' : ' payments') + ' today') +
           card('hero', ICON.inr, 'CASH COLLECTED', totalActiveCollected, '<div class="pay-track" style="margin: 10px 0; background: rgba(255,255,255,.3);"><i style="width: ' + pct + '%; background: #fff;"></i></div>', '● Active members collection') +
@@ -182,11 +201,12 @@
       function pot(anim) {
         var L = mems(), expected = 0, collected = 0;
         L.forEach(function (m) {
-          var hasPaid = typeof m.paidAmount === 'number' && !isNaN(m.paidAmount);
-          var hasPending = typeof m.pendingAmount === 'number' && !isNaN(m.pendingAmount);
+          if (!m) return;
+          var hasPaid = typeof m.paidAmount === 'number' && Number.isFinite(m.paidAmount);
+          var hasPending = typeof m.pendingAmount === 'number' && Number.isFinite(m.pendingAmount);
           if (hasPaid || hasPending) {
-            var pv = Number(m.planAmount) || ((Number(m.paidAmount) || 0) + (Number(m.pendingAmount) || 0)) || fee(m);
-            var pd = hasPaid ? Math.max(0, Number(m.paidAmount)) : Math.max(0, pv - Math.max(0, Number(m.pendingAmount) || 0));
+            var pv = Math.max(0, safeNum(m.planAmount, 0) || (safeNum(m.paidAmount, 0) + safeNum(m.pendingAmount, 0)) || fee(m));
+            var pd = hasPaid ? Math.max(0, safeNum(m.paidAmount, 0)) : Math.max(0, pv - Math.max(0, safeNum(m.pendingAmount, 0)));
             expected += pv;
             collected += pd;
           } else {
@@ -195,14 +215,15 @@
             if (state(m) !== 'x') collected += f;
           }
         });
-        var pct = expected ? Math.min(100, Math.round(collected / expected * 100)) : 0;
+        var pct = expected > 0 ? Math.min(100, Math.max(0, Math.round(collected / expected * 100))) : 0;
+        var remaining = Math.max(0, expected - collected);
         setNum($('#squid-expected-revenue'), expected, '\u20B9', '', anim);
         setNum($('#squid-pot-collected'), collected, '\u20B9', '', anim);
-        setNum($('#squid-remaining-revenue'), expected - collected, '\u20B9', '', anim);
+        setNum($('#squid-remaining-revenue'), remaining, '\u20B9', '', anim);
         setNum($('#squid-pot-percentage'), pct, '', '%', anim);
         var mc = $('#squid-members-count'); if (mc) mc.textContent = L.length + (L.length === 1 ? ' member' : ' members');
         var st = $('#squid-pot-status');
-        if (st) { st.textContent = pct >= 100 ? 'All plans active' : pct + '% active'; st.className = 'pay-pill' + (pct >= 100 ? ' full' : pct >= 50 ? ' mid' : ''); }
+        if (st) { st.textContent = L.length === 0 ? 'No members yet' : (pct >= 100 ? 'All plans active' : pct + '% active'); st.className = 'pay-pill' + (pct >= 100 ? ' full' : pct >= 50 ? ' mid' : ''); }
         if (typeof window.setGullakFill === 'function' && (anim || pct !== lastPct)) {
           if (anim) { window.setGullakFill(0); setTimeout(function () { window.setGullakFill(pct); }, 120); } else window.setGullakFill(pct);
         }
@@ -212,30 +233,32 @@
       /* ---------- Trend chart ---------- */
       function trend() {
         var host = $('#pay-trend'); if (!host) return;
-        var n = S.days, T = today(), tk = iso(T), all = txs(), ms = mems(), cols = [], mx = 1, total = 0, best = null;
+        var n = Math.max(1, safeNum(S.days, 14)), T = today(), tk = iso(T), all = txs(), ms = mems(), cols = [], mx = 1, total = 0, best = null;
         var td = (typeof window.getMergedTodayTransactions === 'function')
           ? window.getMergedTodayTransactions(all, ms)
           : all.filter(function (t) { return txDate(t) === tk; });
         for (var i = n - 1; i >= 0; i--) {
           var d = addDays(T, -i), k = iso(d), o = { k: k, d: d, cash: 0, upi: 0, card: 0, tot: 0, n: 0, today: i === 0 };
           var dayList = (o.today && td.length > 0) ? td : all.filter(function (t) { return txDate(t) === k; });
-          dayList.forEach(function (t) { var a = Number(t.amount) || 0; o[modeOf(t)] += a; o.tot += a; o.n++; });
+          dayList.forEach(function (t) { var a = Math.max(0, safeNum(t && t.amount, 0)); o[modeOf(t)] += a; o.tot += a; o.n++; });
           mx = Math.max(mx, o.tot); total += o.tot; if (!best || o.tot > best.tot) best = o; cols.push(o);
         }
         var wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
         var bars = cols.map(function (o, idx) {
           var lbl = n <= 7 ? wd[o.d.getDay()] : (n <= 14 || idx % 5 === 0 || o.today) ? String(o.d.getDate()) : '';
           var tip = wd[o.d.getDay()] + ', ' + fmt(o.d) + ' \u00B7 ' + inr(o.tot) + (o.tot ? '<br>' + MODES.filter(function (m) { return o[m[0]]; }).map(function (m) { return m[1] + ' ' + inr(o[m[0]]); }).join(' \u00B7 ') : '<br>No payments');
-          var segs = MODES.map(function (m) { return o[m[0]] ? '<i style="flex:' + o[m[0]] + ';background:' + m[2] + '"></i>' : ''; }).join('');
-          return '<div class="pay-col' + (o.today ? ' t' : '') + '" data-tip="' + esc(tip) + '"><div class="pay-bw"><div class="pay-stack" style="height:' + (o.tot ? Math.max(4, o.tot / mx * 100) : 2) + '%">' + segs + '</div></div><em>' + lbl + '</em></div>';
+          var segs = MODES.map(function (m) { return o[m[0]] > 0 ? '<i style="flex:' + o[m[0]] + ';background:' + m[2] + '"></i>' : ''; }).join('');
+          var barHeight = (o.tot > 0 && mx > 0) ? Math.max(4, Math.min(100, o.tot / mx * 100)) : 2;
+          return '<div class="pay-col' + (o.today ? ' t' : '') + '" data-tip="' + esc(tip) + '"><div class="pay-bw"><div class="pay-stack" style="height:' + barHeight + '%">' + segs + '</div></div><em>' + lbl + '</em></div>';
         }).join('');
         var scrollHint = n === 30
           ? '<div class="pay-scroll-hint"><svg viewBox="0 0 24 24"><path d="M7 16l-4-4m0 0l4-4m-4 4h18m-4 4l4-4m0 0l-4-4"/></svg><span>Swipe / scroll to see all 30 days</span></div>'
           : '';
+        var dailyAvg = n > 0 ? total / n : 0;
 
         host.innerHTML =
-          '<h3>Daily Collection<span class="r"><div class="pay-seg">' + [7, 14, 30].map(function (d) { return '<button type="button" data-pd="' + d + '" class="' + (S.days === d ? 'on' : '') + '">' + d + ' days</button>'; }).join('') + '</div></span></h3>' +
-          '<div class="pay-sumline"><span>Total <b>' + inr(total) + '</b></span><span>Daily average <b>' + inr(total / n) + '</b></span>' + (best && best.tot ? '<span>Best day <b>' + fmt(best.d).slice(0, 6) + ' \u00B7 ' + inr(best.tot) + '</b></span>' : '') + '</div>' +
+          '<h3>Daily Collection<span class="r"><div class="pay-seg">' + [7, 14, 30].map(function (d) { return '<button type="button" data-pd="' + d + '" class="' + (n === d ? 'on' : '') + '">' + d + ' days</button>'; }).join('') + '</div></span></h3>' +
+          '<div class="pay-sumline"><span>Total <b>' + inr(total) + '</b></span><span>Daily average <b>' + inr(dailyAvg) + '</b></span>' + (best && best.tot ? '<span>Best day <b>' + fmt(best.d).slice(0, 6) + ' \u00B7 ' + inr(best.tot) + '</b></span>' : '') + '</div>' +
           '<div class="pay-chartbox"><div class="pay-tip" id="pay-tip"></div><div class="pay-chart">' + bars + '</div></div>' +
           scrollHint +
           '<div class="pay-leg">' + MODES.map(function (m) { return '<span><i style="background:' + m[2] + '"></i>' + m[1] + '</span>'; }).join('') + '</div>';
@@ -257,10 +280,10 @@
         var td = (typeof window.getMergedTodayTransactions === 'function') ? window.getMergedTodayTransactions(all, ms) : [];
         var L = (S.range === 'today' && td.length > 0) ? td : all.filter(function (t) { return inRange(t, S.range); });
         var tot = sum(L);
-        var h = '<h3>Payment Mode Split<span class="r">' + RANGE_LABEL[S.range] + ' \u00B7 ' + inr(tot) + '</span></h3>';
-        if (!L.length) { host.innerHTML = h + '<div class="pay-empty">No payments in this period yet.</div>'; return; }
+        var h = '<h3>Payment Mode Split<span class="r">' + (RANGE_LABEL[S.range] || 'This month') + ' \u00B7 ' + inr(tot) + '</span></h3>';
+        if (!L.length || tot <= 0) { host.innerHTML = h + '<div class="pay-empty">No payments in this period yet.</div>'; return; }
         h += '<div class="pay-sub">By payment mode</div>' + MODES.map(function (m) {
-          var a = sum(L.filter(function (t) { return modeOf(t) === m[0]; })), p = tot ? Math.round(a / tot * 100) : 0;
+          var a = sum(L.filter(function (t) { return modeOf(t) === m[0]; })), p = tot > 0 ? Math.min(100, Math.max(0, Math.round(a / tot * 100))) : 0;
           return '<div class="pay-row" style="--k:' + m[2] + '"><i class="pay-dot"></i><b>' + m[1] + '</b><span class="v">' + inr(a) + '<small>' + p + '%</small></span><div class="pay-track"><i style="width:' + p + '%"></i></div></div>';
         }).join('');
         var ty = TYPES.map(function (t) { return { n: t[0], label: typeLabel(t[0]), c: t[1], a: sum(L.filter(function (x) { return typeOf(x) === t[0]; })) }; }).filter(function (x) { return x.a > 0; });
@@ -272,8 +295,8 @@
       /* ---------- Pending fees ---------- */
       function pending() {
         var host = $('#pay-pending'); if (!host) return;
-        var hasDueBalance = function (m) { return Number(m.pendingAmount) > 0; };
-        var list = mems().filter(function (m) { return hasDueBalance(m) || state(m) !== 'a'; }).sort(function (a, b) {
+        var hasDueBalance = function (m) { return safeNum(m && m.pendingAmount, 0) > 0; };
+        var list = mems().filter(function (m) { return m && (hasDueBalance(m) || state(m) !== 'a'); }).sort(function (a, b) {
           var aPend = hasDueBalance(a) ? 0 : 1;
           var bPend = hasDueBalance(b) ? 0 : 1;
           if (aPend !== bPend) return aPend - bPend;
@@ -282,18 +305,18 @@
         var pendingOnly = list.filter(hasDueBalance);
         var over = list.filter(function (m) { return !hasDueBalance(m) && state(m) === 'x'; }), soon = list.filter(function (m) { return !hasDueBalance(m) && state(m) === 'e'; });
         var overAmt = pendingOnly.length
-          ? sum(pendingOnly.map(function (m) { return { amount: Number(m.pendingAmount) || 0 }; }))
+          ? sum(pendingOnly.map(function (m) { return { amount: safeNum(m.pendingAmount, 0) }; }))
           : sum(over.map(function (m) { return { amount: fee(m) }; }));
         var h = '<h3>Pending fees<span class="r">' + list.length + (list.length === 1 ? ' member' : ' members') + '</span></h3>';
         if (!list.length) { host.innerHTML = h + '<div class="pay-empty">Everyone is up to date. Nothing pending.</div>'; return; }
         h += '<div class="pay-sumline"><span>' + (pendingOnly.length ? 'Pending dues ' : 'Overdue ') + '<b class="x">' + inr(overAmt) + '</b> (' + (pendingOnly.length || over.length) + ')</span><span>Expiring in 7 days <b>' + inr(sum(soon.map(function (m) { return { amount: fee(m) }; }))) + '</b> (' + soon.length + ')</span></div>';
         h += list.slice(0, 6).map(function (m) {
-          var d = daysLeft(m), x = state(m) === 'x', key = m.id || m.memberId, pendAmt = Number(m.pendingAmount) || 0;
+          var d = daysLeft(m), x = state(m) === 'x', key = m.id || m.memberId || '', pendAmt = Math.max(0, safeNum(m.pendingAmount, 0)), mName = String(m.name || '').trim() || 'Member';
           var badge = pendAmt > 0 ? ('Due ' + inr(pendAmt)) : (x ? (d === null ? 'No expiry' : 'Expired ' + Math.abs(d) + 'd ago') : (d === 0 ? 'Ends today' : d + 'd left'));
-          return '<div class="pay-pr"><span class="pay-av" style="background:' + colorOf(m.name) + '">' + esc((m.name || 'M')[0]) + '</span>' +
-            '<div class="pay-who"><b>' + esc(m.name) + '</b><small>' + esc(m.plan || 'Plan') + ' \u00B7 ' + inr(pendAmt > 0 ? pendAmt : fee(m)) + '</small></div>' +
+          return '<div class="pay-pr"><span class="pay-av" style="background:' + colorOf(mName) + '">' + esc(mName[0]) + '</span>' +
+            '<div class="pay-who"><b>' + esc(mName) + '</b><small>' + esc(m.plan || 'Plan') + ' \u00B7 ' + inr(pendAmt > 0 ? pendAmt : fee(m)) + '</small></div>' +
             '<span class="pay-due ' + ((pendAmt > 0 || x) ? 'x' : 'e') + '">' + badge + '</span>' +
-            '<button class="pay-ib" type="button" data-prem="' + esc(key) + '" title="Remind on WhatsApp" aria-label="Remind ' + esc(m.name) + ' on WhatsApp">' + WA + '</button>' +
+            '<button class="pay-ib" type="button" data-prem="' + esc(key) + '" title="Remind on WhatsApp" aria-label="Remind ' + esc(mName) + ' on WhatsApp">' + WA + '</button>' +
             '<button class="pay-mini" type="button" data-pren="' + esc(key) + '">Add Fees</button></div>';
         }).join('');
         if (list.length > 6) h += '<div class="pay-more">+ ' + (list.length - 6) + ' more &middot; <a href="#" data-pgo="members" style="color:var(--blu);font-weight:600">see all in Members</a></div>';
@@ -320,15 +343,18 @@
         var rows = $('#pl-rows'), foot = $('#pl-foot'); if (!rows) return;
         rows.innerHTML = shown.length ? shown.map(function (t) {
           var m = memberOfTx(t), ph = phoneOf(m), md = modeOf(t), id = String(t.id || '');
-          var mm = MODES.filter(function (x) { return x[0] === md; })[0][1];
-          return '<div class="pay-tr"><div class="pay-who" style="display:flex;align-items:center;gap:12px"><span class="pay-av" style="background:' + colorOf(t.name) + '">' + esc((t.name || 'M')[0]) + '</span><div class="pay-who"><b>' + esc(t.name || 'Anonymous') + '</b><small>' + esc((t.memberId || id).toString().slice(0, 12)) + '</small></div></div>' +
+          var tName = String(t.name || '').trim() || 'Member';
+          var mm = (MODES.filter(function (x) { return x[0] === md; })[0] || ['', 'Cash'])[1];
+          return '<div class="pay-tr"><div class="pay-who" style="display:flex;align-items:center;gap:12px"><span class="pay-av" style="background:' + colorOf(tName) + '">' + esc(tName[0]) + '</span><div class="pay-who"><b>' + esc(tName) + '</b><small>' + esc((t.memberId || id).toString().slice(0, 12)) + '</small></div></div>' +
             '<div class="pay-meta"><span class="pay-chip2">' + esc(typeLabel(typeOf(t))) + '</span><span class="pm ' + md + '">' + mm + '</span><div class="pay-dt"><b>' + fmt(txDate(t)) + '</b><small>' + esc(t.time || '') + '</small></div></div>' +
             '<div class="pay-amt">+' + inr(t.amount) + '</div>' +
             '<div class="pay-act">' + (ph ? '<button class="pay-ib" type="button" data-pwa="' + esc(id) + '" title="Send receipt on WhatsApp" aria-label="Send receipt">' + WA + '</button>' : '') + '</div></div>';
         }).join('') : '<div class="pay-empty">No payments match these filters.</div>';
-        foot.innerHTML = '<span>Showing ' + shown.length + ' of ' + L.length + ' payments</span>' +
-          (L.length > shown.length ? '<button class="pay-btn ghost sm" type="button" data-pmore>Show more</button>' : '') +
-          '<span>Total <b>' + inr(sum(L)) + '</b></span>';
+        if (foot) {
+          foot.innerHTML = '<span>Showing ' + shown.length + ' of ' + L.length + ' payments</span>' +
+            (L.length > shown.length ? '<button class="pay-btn ghost sm" type="button" data-pmore>Show more</button>' : '') +
+            '<span>Total <b>' + inr(sum(L)) + '</b></span>';
+        }
       }
 
       function syncCtl() {
@@ -354,14 +380,15 @@
       }
       function receipt(id) {
         var t = txs().filter(function (x) { return String(x.id) === id; })[0]; if (!t) return;
-        var ph = phoneOf(memberOfTx(t)); if (!ph) { toast('No phone number found for ' + (t.name || 'this member'), 'error'); return; }
+        var tName = String(t.name || '').trim() || 'Member';
+        var ph = phoneOf(memberOfTx(t)); if (!ph) { toast('No phone number found for ' + tName, 'error'); return; }
         var prof = window.gymProfile || {};
         var gymName = String(prof.gymName || '').trim() || 'GymPro';
         var gymPhone = String(prof.gymPhone || prof.ownerWhatsAppNumber || '').trim();
         var sig = gymPhone ? (gymName + ' (' + gymPhone + ')') : gymName;
-        var msg = 'Hi ' + t.name + ', we received ' + inr(t.amount) + ' (' + (t.mode || 'Cash') + ') for ' + typeLabel(typeOf(t)) + ' on ' + fmt(txDate(t)) + '. Thank you! Regards, ' + sig;
+        var msg = 'Hi ' + tName + ', we received ' + inr(t.amount) + ' (' + (t.mode || 'Cash') + ') for ' + typeLabel(typeOf(t)) + ' on ' + fmt(txDate(t)) + '. Thank you! Regards, ' + sig;
         window.open('https://wa.me/91' + ph + '?text=' + encodeURIComponent(msg), '_blank', 'noopener');
-        toast('Opening WhatsApp receipt for ' + t.name);
+        toast('Opening WhatsApp receipt for ' + tName);
       }
       function quick(open) {
         var m = $('#pay-quick'); if (!m) return; m.classList.toggle('on', !!open);
@@ -378,7 +405,7 @@
         if (D.pgo) { e.preventDefault(); if (window.switchView) window.switchView(D.pgo); }
         else if (D.pr) { S.range = D.pr; S.limit = 10; mix(); ledger(); syncCtl(); }
         else if (D.pm) { S.mode = D.pm; S.limit = 10; ledger(); syncCtl(); }
-        else if (D.pd) { S.days = +D.pd; trend(); }
+        else if (D.pd) { S.days = Math.max(1, safeNum(D.pd, 14)); trend(); }
         else if ('pmore' in D) { S.limit += 10; ledger(); }
         else if ('pexport' in D) exportCsv();
         else if ('pquick' in D) quick(true);

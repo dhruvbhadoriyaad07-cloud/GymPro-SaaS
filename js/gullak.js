@@ -42,7 +42,7 @@
 
       // ── Endless Continuous Ultra Slow-Motion Floating Money Loop (Zero Pause) ──
       var DURATION = 5800; // Ultra slow-motion glide duration per note (5.8 seconds)
-      var STAGGER = DURATION / fallers.length; // Staggered entry every ~1450ms
+      var STAGGER = fallers.length > 0 ? (DURATION / fallers.length) : DURATION; // Staggered entry every ~1450ms
       var activeAnims = [];
 
       function startNoteLoop(el, idx) {
@@ -54,7 +54,8 @@
             return;
           }
 
-          var landBase = 330 - Math.floor(level / PER) * 10.8;
+          var safeLevel = Number.isFinite(level) ? level : 0;
+          var landBase = 330 - Math.floor(safeLevel / PER) * 10.8;
           var landY = Math.max(145, landBase - (idx * 3.2) + (Math.random() - .5) * 6);
 
           // Slot width from 120 to 180, center is 150
@@ -137,8 +138,9 @@
 
       // Same function name your existing code already calls: 0-100
       window.setGullakFill = function (p) {
-        p = Math.max(0, Math.min(100, +p || 0));
-        var t = Math.round(p / 100 * N); if (p > 0 && t < 1) t = 1;
+        var rawPct = Number(p);
+        p = Number.isFinite(rawPct) ? Math.max(0, Math.min(100, rawPct)) : 0;
+        var t = N > 0 ? Math.round((p / 100) * N) : 0; if (p > 0 && t < 1) t = 1;
         var fresh = 0;
         bills.forEach(function (b) {
           var show = b.o < t, on = b.el.classList.contains('on');
