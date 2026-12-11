@@ -43,15 +43,26 @@
     let activeFilter = 'all';
     let searchQuery = '';
     let initPaymentsTab = null;
+    const DEFAULT_WA_TEMPLATES = {
+      en: 'Hi {name}, your membership at {gymName} expired on {dueDate}. Please pay ₹{amount} to renew and continue your workouts. Need help? Call {phone}.',
+      hi: 'Namaste {name} ji, {gymName} par aapka plan {dueDate} ko expire ho gaya hai. Kripya ₹{amount} jama karke apna workout jaari rakhein. Sampark karein: {phone}.'
+    };
+
     let gymProfile = {
       ownerWhatsAppNumber: '9845674582',
       gymName: 'GymPro',
       adminName: 'Admin',
+      gymPhone: '',
+      gymAddress: '',
       photoBase64: '',
+      photoUrl: '',
+      whatsappReminderTemplate: DEFAULT_WA_TEMPLATES.en,
+      whatsappReminderLang: 'en',
       autoReceiptsEnabled: true,
       dailyReportsEnabled: true
     };
     window.gymProfile = gymProfile;
+    window.DEFAULT_WA_TEMPLATES = DEFAULT_WA_TEMPLATES;
     let selectedPhotoFile = null;
 
     // ── Transaction Date Tracking & Today's Cash Filter Utilities ──
@@ -2155,9 +2166,11 @@
         return;
       }
 
+      const id = getGymWhiteLabelIdentity();
       const finalPhone = `91${clean10}`;
-      const reminderMsg = `Hi ${member.name}, we missed you at the gym today! See you soon.`;
-      const whatsappUrl = `https://api.whatsapp.com/send/?phone=${finalPhone}&text=${encodeURIComponent(reminderMsg)}`;
+      const contactPart = id.gymPhone ? ` (${id.gymPhone})` : '';
+      const reminderMsg = `Hi ${member.name}, we missed you at ${id.gymName} today! See you soon.${contactPart}`;
+      const whatsappUrl = `https://wa.me/${finalPhone}?text=${encodeURIComponent(reminderMsg)}`;
 
       try {
         window.open(whatsappUrl, '_blank');
@@ -2372,9 +2385,10 @@
         if (img && img.src) qrImgSrc = img.src;
       }
 
-      const profile = (typeof gymProfile !== 'undefined' && gymProfile) ? gymProfile : (window.gymProfile || {});
-      const gymName = profile.gymName || 'GymPro Fitness';
-      const logoSrc = profile.photoBase64 || profile.photoUrl || '';
+      const id = getGymWhiteLabelIdentity();
+      const gymName = id.gymName;
+      const logoSrc = id.logoSrc;
+      const contactLine = [id.gymPhone, id.gymAddress].filter(Boolean).join(' · ');
 
       const printWindow = window.open('', '_blank', 'width=750,height=950');
       if (!printWindow) {
@@ -2387,7 +2401,7 @@
 <html>
 <head>
   <meta charset="utf-8">
-  <title>Gym Check-In Standee — \${gymName}</title>
+  <title>Gym Check-In Standee — ${gymName}</title>
   <style>
     @page { size: A4 portrait; margin: 15mm; }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -2488,16 +2502,16 @@
 <body>
   <div class="standee-card">
     <div class="logo-container">
-      \${logoSrc ? \`<img src="\${logoSrc}" class="gym-logo" alt="\${gymName}">\` : \`<div class="logo-fallback">⚡</div>\`}
+      ${logoSrc ? `<img src="${logoSrc}" class="gym-logo" alt="${gymName}">` : `<div class="logo-fallback">⚡</div>`}
     </div>
-    <div class="gym-name">\${gymName}</div>
+    <div class="gym-name">${gymName}</div>
     <div class="badge">● Live Entrance Check-In</div>
     <div class="title">Scan to Check In</div>
     <div class="qr-box">
-      \${qrImgSrc ? \`<img src="\${qrImgSrc}" class="qr-img" alt="QR Code">\` : \`<div style="width:240px;height:240px;display:flex;align-items:center;justify-content:center;color:#64748B;">QR Code</div>\`}
+      ${qrImgSrc ? `<img src="${qrImgSrc}" class="qr-img" alt="QR Code">` : `<div style="width:240px;height:240px;display:flex;align-items:center;justify-content:center;color:#64748B;">QR Code</div>`}
     </div>
     <div class="instructions">Open camera or tap NFC card on your phone to record your workout attendance</div>
-    <div class="footer-note">⚡ Powered by GymPro System</div>
+    <div class="footer-note">${contactLine ? `${gymName} · ${contactLine}` : `⚡ ${gymName}`}</div>
   </div>
   <script>
     window.onload = function() {
@@ -3544,7 +3558,12 @@
           ownerWhatsAppNumber: cachedPhone,
           gymName: savedSettings?.gymName || 'GymPro',
           adminName: savedSettings?.adminName || 'Admin',
-          photoBase64: savedSettings?.photoBase64 || savedSettings?.photoUrl || ''
+          gymPhone: savedSettings?.gymPhone || '',
+          gymAddress: savedSettings?.gymAddress || '',
+          photoBase64: savedSettings?.photoBase64 || '',
+          photoUrl: savedSettings?.photoUrl || '',
+          whatsappReminderTemplate: savedSettings?.whatsappReminderTemplate || DEFAULT_WA_TEMPLATES.en,
+          whatsappReminderLang: savedSettings?.whatsappReminderLang || 'en'
         });
       }
     }
@@ -4027,7 +4046,12 @@
           : null);
 
       const formattedExpiryDate = rawExpiry || '—';
-      const rawResolvedAmount = resolveMemberPlanAmount(matchedMember, isMemberObj ? (nameOrMember.planAmount ?? planAmount) : planAmount);
+      const fallbackPendingAmt = (isMemberObj && Number(nameOrMember.pendingAmount) > 0)
+        ? Number(nameOrMember.pendingAmount)
+        : ((matchedMember && Number(matchedMember.pendingAmount) > 0 && (planAmount === undefined || planAmount === null)) ? Number(matchedMember.pendingAmount) : null);
+      const rawResolvedAmount = fallbackPendingAmt !== null
+        ? fallbackPendingAmt
+        : resolveMemberPlanAmount(matchedMember, isMemberObj ? (nameOrMember.planAmount ?? planAmount) : planAmount);
       const safePlanAmount = (typeof rawResolvedAmount === 'number' && !isNaN(rawResolvedAmount) && rawResolvedAmount > 0)
         ? rawResolvedAmount
         : (resolvePlanPrice(matchedMember?.plan || matchedMember?.planName, 0) || 1500);
@@ -4038,8 +4062,12 @@
         planAmount: safePlanAmount
       };
 
-      const autoMessage = `Hi ${member.name}, your gym subscription expired on ${formattedExpiryDate}. Please pay your due amount of ₹${member.planAmount} to continue your workouts. Regards, Gym Admin`;
-      const whatsappUrl = `https://api.whatsapp.com/send/?phone=91${cleanPhone}&text=${encodeURIComponent(autoMessage)}`;
+      const autoMessage = buildWhatsAppReminderMessage({
+        name: member.name,
+        amount: member.planAmount,
+        dueDate: formattedExpiryDate
+      });
+      const whatsappUrl = `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(autoMessage)}`;
 
       window.open(whatsappUrl, '_blank');
       showToast(`Opening WhatsApp reminder for ${member.name}...`, 'success');
@@ -4176,8 +4204,10 @@
       const cleanPhone = digits.length > 10 ? digits.slice(-10) : digits;
 
       const formattedExpiry = formatReceiptExpiryDate(rawExpiry);
-      const receiptMessage = `Hi ${rawName}, GymPro mein aapki ₹${rawAmount} ki payment receive ho gayi hai. Aapka plan ${formattedExpiry} tak valid hai. Happy Workout! 🏋️‍♂️`;
-      const whatsappUrl = `https://api.whatsapp.com/send/?phone=91${cleanPhone}&text=${encodeURIComponent(receiptMessage)}`;
+      const id = getGymWhiteLabelIdentity();
+      const sig = id.gymPhone ? `${id.gymName} (${id.gymPhone})` : id.gymName;
+      const receiptMessage = `Hi ${rawName}, ${id.gymName} mein aapki ₹${rawAmount} ki payment receive ho gayi hai. Aapka plan ${formattedExpiry} tak valid hai. Happy Workout! 🏋️‍♂️ — ${sig}`;
+      const whatsappUrl = `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(receiptMessage)}`;
 
       if (!cleanPhone || cleanPhone.length < 10) {
         console.warn(`Receipt generated but phone number is invalid: "${rawPhone}" for ${rawName}`);
@@ -4197,45 +4227,100 @@
     window.sendVIPReceipt = window.sendPaymentReceiptWhatsApp;
 
     // ── Gym Profile & Settings Administration ───────────────────────
+    const MAX_LOGO_BASE64_BYTES = 200 * 1024;
+
+    function getGymWhiteLabelIdentity(profile = gymProfile) {
+      const p = profile || (window.gymProfile || {});
+      return {
+        gymName: String(p.gymName || '').trim() || 'GymPro',
+        adminName: String(p.adminName || '').trim() || 'Admin',
+        gymPhone: String(p.gymPhone || '').trim() || String(p.ownerWhatsAppNumber || '').trim(),
+        gymAddress: String(p.gymAddress || '').trim(),
+        logoSrc: String(p.photoBase64 || p.photoUrl || '').trim()
+      };
+    }
+    window.getGymWhiteLabelIdentity = getGymWhiteLabelIdentity;
+
+    function buildWhatsAppReminderMessage({ name, amount, dueDate } = {}) {
+      const id = getGymWhiteLabelIdentity();
+      const rawTemplate = String(gymProfile?.whatsappReminderTemplate || '').trim() || DEFAULT_WA_TEMPLATES.en;
+      const safeName = String(name || 'Member').trim() || 'Member';
+      const amtNum = Number(amount);
+      const safeAmount = (!isNaN(amtNum) && amtNum > 0) ? amtNum.toLocaleString('en-IN') : String(amount || '0');
+      const safeDueDate = String(dueDate || 'soon').trim() || 'soon';
+      const safePhone = id.gymPhone || 'Gym Desk';
+
+      const hasGymToken = /\{gymName\}/i.test(rawTemplate);
+      let rendered = rawTemplate
+        .replace(/\{name\}/gi, safeName)
+        .replace(/\{gymName\}/gi, id.gymName)
+        .replace(/\{amount\}/gi, safeAmount)
+        .replace(/\{dueDate\}/gi, safeDueDate)
+        .replace(/\{phone\}/gi, safePhone);
+
+      if (!hasGymToken) {
+        const footer = id.gymPhone ? `— ${id.gymName} (${id.gymPhone})` : `— ${id.gymName}`;
+        rendered = `${rendered.trim()}\n\n${footer}`;
+      }
+      return rendered;
+    }
+    window.buildWhatsAppReminderMessage = buildWhatsAppReminderMessage;
+
     function readFileAsBase64(file) {
       return new Promise((resolve, reject) => {
         if (!file) return resolve('');
         const reader = new FileReader();
-        reader.onload = (e) => {
-          const rawResult = reader.result || '';
+        reader.onload = () => {
+          const rawResult = String(reader.result || '');
           if (typeof Image !== 'undefined' && typeof document !== 'undefined' && document.createElement) {
             const img = new Image();
             img.onload = () => {
               try {
-                const maxDim = 400;
-                let width = img.width || maxDim;
-                let height = img.height || maxDim;
-                if (width > maxDim || height > maxDim) {
-                  if (width > height) {
-                    height = Math.round((height * maxDim) / width);
-                    width = maxDim;
-                  } else {
-                    width = Math.round((width * maxDim) / height);
-                    height = maxDim;
+                const steps = [
+                  { maxDim: 360, quality: 0.82 },
+                  { maxDim: 280, quality: 0.72 },
+                  { maxDim: 200, quality: 0.62 },
+                  { maxDim: 140, quality: 0.52 }
+                ];
+                for (let i = 0; i < steps.length; i++) {
+                  const { maxDim, quality } = steps[i];
+                  let width = img.width || maxDim;
+                  let height = img.height || maxDim;
+                  if (width > maxDim || height > maxDim) {
+                    if (width > height) {
+                      height = Math.max(1, Math.round((height * maxDim) / width));
+                      width = maxDim;
+                    } else {
+                      width = Math.max(1, Math.round((width * maxDim) / height));
+                      height = maxDim;
+                    }
                   }
-                }
-                const canvas = document.createElement('canvas');
-                canvas.width = width;
-                canvas.height = height;
-                const ctx = canvas.getContext('2d');
-                if (ctx) {
+                  const canvas = document.createElement('canvas');
+                  canvas.width = width;
+                  canvas.height = height;
+                  const ctx = canvas.getContext('2d');
+                  if (!ctx) break;
                   ctx.drawImage(img, 0, 0, width, height);
-                  const mime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-                  const compressedBase64 = canvas.toDataURL(mime, 0.85);
-                  resolve(compressedBase64);
-                  return;
+                  const mime = (i === 0 && file.type === 'image/png') ? 'image/png' : 'image/jpeg';
+                  const compressedBase64 = canvas.toDataURL(mime, quality);
+                  if (compressedBase64.length <= MAX_LOGO_BASE64_BYTES) {
+                    resolve(compressedBase64);
+                    return;
+                  }
                 }
               } catch (canvasErr) {
                 console.warn("Canvas compression fallback:", canvasErr);
               }
-              resolve(rawResult);
+              if (rawResult.length <= MAX_LOGO_BASE64_BYTES) {
+                resolve(rawResult);
+              } else {
+                reject(new Error('Image is still larger than 200KB after compression. Please use a smaller file or an image URL.'));
+              }
             };
-            img.onerror = () => resolve(rawResult);
+            img.onerror = () => {
+              if (rawResult.length <= MAX_LOGO_BASE64_BYTES) resolve(rawResult);
+              else reject(new Error('Image exceeds 200KB limit. Please choose a smaller image or paste a URL.'));
+            };
             img.src = rawResult;
           } else {
             resolve(rawResult);
@@ -4247,11 +4332,44 @@
     }
     window.readFileAsBase64 = readFileAsBase64;
 
+    function syncReportPrintHeader(profile = gymProfile) {
+      const id = getGymWhiteLabelIdentity(profile);
+      const nameEl = document.getElementById('rep-print-gym-name');
+      const contactEl = document.getElementById('rep-print-gym-contact');
+      const logoEl = document.getElementById('rep-print-logo');
+      const monthEl = document.getElementById('rep-print-month');
+      const badgeMonthEl = document.getElementById('rep-month-label');
+
+      if (nameEl) nameEl.textContent = id.gymName;
+      if (contactEl) {
+        const parts = [];
+        if (id.gymPhone) parts.push(`📞 ${id.gymPhone}`);
+        if (id.gymAddress) parts.push(`📍 ${id.gymAddress}`);
+        contactEl.textContent = parts.join('  ·  ');
+        contactEl.classList.toggle('hidden', parts.length === 0);
+      }
+      if (logoEl) {
+        if (id.logoSrc) {
+          logoEl.src = id.logoSrc;
+          logoEl.classList.remove('hidden');
+          logoEl.onerror = () => logoEl.classList.add('hidden');
+        } else {
+          logoEl.src = '';
+          logoEl.classList.add('hidden');
+        }
+      }
+      if (monthEl && badgeMonthEl) {
+        monthEl.textContent = badgeMonthEl.textContent || monthEl.textContent;
+      }
+    }
+    window.syncReportPrintHeader = syncReportPrintHeader;
+
     function syncSidebarProfile(profile = gymProfile) {
       if (!profile) return;
-      const gymName = (profile.gymName || '').trim() || 'GymPro';
-      const adminName = (profile.adminName || '').trim() || 'Admin';
-      const imageSrc = profile.photoBase64 || profile.photoUrl || '';
+      const id = getGymWhiteLabelIdentity(profile);
+      const gymName = id.gymName;
+      const adminName = id.adminName;
+      const imageSrc = id.logoSrc;
 
       // 1. Top-left brand name & logo
       const brandNameEl = document.getElementById('sidebar-brand-name');
@@ -4261,6 +4379,10 @@
       const brandLogoIcon = document.getElementById('sidebar-brand-logo-icon');
       if (brandLogoImg && brandLogoIcon) {
         if (imageSrc) {
+          brandLogoImg.onerror = () => {
+            brandLogoImg.classList.add('hidden');
+            brandLogoIcon.classList.remove('hidden');
+          };
           brandLogoImg.src = imageSrc;
           brandLogoImg.classList.remove('hidden');
           brandLogoIcon.classList.add('hidden');
@@ -4279,6 +4401,10 @@
       const userInitialEl = document.getElementById('sidebar-user-initial');
       if (userPhotoEl && userInitialEl) {
         if (imageSrc) {
+          userPhotoEl.onerror = () => {
+            userPhotoEl.classList.add('hidden');
+            userInitialEl.classList.remove('hidden');
+          };
           userPhotoEl.src = imageSrc;
           userPhotoEl.classList.remove('hidden');
           userInitialEl.classList.add('hidden');
@@ -4301,6 +4427,9 @@
           topAvatarEl.textContent = initial;
         }
       }
+
+      // 4. Sync Printable Report Header
+      syncReportPrintHeader(profile);
     }
     window.syncSidebarProfile = syncSidebarProfile;
 
@@ -4310,6 +4439,11 @@
         ...gymProfile,
         ...profileData
       };
+      if (!String(gymProfile.gymName || '').trim()) gymProfile.gymName = 'GymPro';
+      if (!String(gymProfile.adminName || '').trim()) gymProfile.adminName = 'Admin';
+      if (!String(gymProfile.whatsappReminderTemplate || '').trim()) {
+        gymProfile.whatsappReminderTemplate = DEFAULT_WA_TEMPLATES.en;
+      }
       if (typeof profileData.autoReceiptsEnabled === 'boolean') {
         gymProfile.autoReceiptsEnabled = profileData.autoReceiptsEnabled;
       }
@@ -4319,36 +4453,161 @@
       window.gymProfile = gymProfile;
       if (gymProfile.ownerWhatsAppNumber) {
         window.GYM_OWNER_PHONE = gymProfile.ownerWhatsAppNumber;
-        try {
-          localStorage.setItem('gympro_owner_phone', gymProfile.ownerWhatsAppNumber);
-          localStorage.setItem('gympro_settings', JSON.stringify(gymProfile));
-        } catch (e) { }
       }
+      try {
+        if (gymProfile.ownerWhatsAppNumber) {
+          localStorage.setItem('gympro_owner_phone', gymProfile.ownerWhatsAppNumber);
+        }
+        localStorage.setItem('gympro_settings', JSON.stringify(gymProfile));
+      } catch (e) { }
       populateSettingsFormInputs();
       syncSidebarProfile(gymProfile);
     }
     window.updateGymProfileState = updateGymProfileState;
 
-    function populateSettingsFormInputs() {
-      const phoneInput = document.getElementById('settings-owner-whatsapp');
+    function syncWhatsAppPresetButtons(activeLang) {
+      const btnEn = document.getElementById('btn-wa-preset-en');
+      const btnHi = document.getElementById('btn-wa-preset-hi');
+      const activeCls = 'px-2.5 py-1 text-[11px] font-bold rounded-md bg-blue-600 text-white transition-all cursor-pointer';
+      const inactiveCls = 'px-2.5 py-1 text-[11px] font-semibold rounded-md text-slate-600 hover:text-slate-900 transition-all cursor-pointer';
+      if (btnEn && btnHi) {
+        btnEn.className = activeLang === 'hi' ? inactiveCls : activeCls;
+        btnHi.className = activeLang === 'hi' ? activeCls : inactiveCls;
+      }
+    }
+
+    window.applyWhatsAppTemplatePreset = function (lang) {
+      const normalized = lang === 'hi' ? 'hi' : 'en';
+      const textarea = document.getElementById('settings-wa-template');
+      if (textarea) {
+        textarea.value = DEFAULT_WA_TEMPLATES[normalized];
+      }
+      gymProfile.whatsappReminderLang = normalized;
+      syncWhatsAppPresetButtons(normalized);
+      updateWhatsAppTemplatePreview();
+    };
+
+    function updateWhatsAppTemplatePreview() {
+      const previewEl = document.getElementById('settings-wa-live-preview');
+      if (!previewEl) return;
+
+      const waTemplateInput = document.getElementById('settings-wa-template');
       const gymNameInput = document.getElementById('settings-gym-name');
-      const adminNameInput = document.getElementById('settings-admin-name');
+      const gymPhoneInput = document.getElementById('settings-gym-phone');
+
+      const rawTemplate = waTemplateInput
+        ? waTemplateInput.value
+        : (gymProfile.whatsappReminderTemplate || DEFAULT_WA_TEMPLATES.en);
+
+      if (!rawTemplate.trim()) {
+        previewEl.textContent = 'Type a message or click a button above to preview...';
+        return;
+      }
+
+      const previewGymName = (gymNameInput ? gymNameInput.value : gymProfile.gymName || '').trim() || 'GymPro Fitness';
+      const previewGymPhone = (gymPhoneInput ? gymPhoneInput.value : gymProfile.gymPhone || '').trim() || '9826145210';
+
+      previewEl.textContent = rawTemplate
+        .replace(/\{name\}/gi, 'Rahul Sharma')
+        .replace(/₹\s*\{amount\}/gi, '₹1,000')
+        .replace(/\{amount\}/gi, '₹1,000')
+        .replace(/\{dueDate\}/gi, '15 Dec 2026')
+        .replace(/\{gymName\}/gi, previewGymName)
+        .replace(/\{phone\}/gi, previewGymPhone);
+    }
+    window.updateWhatsAppTemplatePreview = updateWhatsAppTemplatePreview;
+
+    window.insertWhatsAppTemplatePlaceholder = function (token) {
+      const textarea = document.getElementById('settings-wa-template');
+      if (!textarea || !token) return;
+
+      const value = textarea.value || '';
+      const start = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : value.length;
+      const end = typeof textarea.selectionEnd === 'number' ? textarea.selectionEnd : start;
+
+      textarea.value = value.slice(0, start) + token + value.slice(end);
+      const nextCursor = start + token.length;
+      textarea.focus();
+      if (typeof textarea.setSelectionRange === 'function') {
+        textarea.setSelectionRange(nextCursor, nextCursor);
+      }
+      updateWhatsAppTemplatePreview();
+    };
+
+    function bindWhatsAppPreviewInputs() {
+      const ids = ['settings-wa-template', 'settings-gym-name', 'settings-gym-phone'];
+      ids.forEach(id => {
+        const el = document.getElementById(id);
+        if (el && !el.dataset.waPreviewBound) {
+          el.dataset.waPreviewBound = '1';
+          el.addEventListener('input', updateWhatsAppTemplatePreview);
+        }
+      });
+    }
+    bindWhatsAppPreviewInputs();
+    updateWhatsAppTemplatePreview();
+
+    function setSettingsLogoPreview(src, labelText = '') {
       const previewImg = document.getElementById('settings-photo-preview');
       const placeholder = document.getElementById('settings-photo-placeholder');
       const removeBtn = document.getElementById('btn-remove-photo');
       const filenameSpan = document.getElementById('settings-photo-filename');
+
+      if (!previewImg || !placeholder) return;
+      if (src) {
+        previewImg.onerror = () => {
+          previewImg.classList.add('hidden');
+          placeholder.classList.remove('hidden');
+        };
+        previewImg.src = src;
+        previewImg.classList.remove('hidden');
+        placeholder.classList.add('hidden');
+        if (removeBtn) removeBtn.classList.remove('hidden');
+        if (filenameSpan && labelText) filenameSpan.textContent = labelText;
+      } else {
+        previewImg.src = '';
+        previewImg.classList.add('hidden');
+        placeholder.classList.remove('hidden');
+        if (removeBtn) removeBtn.classList.add('hidden');
+        if (filenameSpan) filenameSpan.textContent = '';
+      }
+    }
+
+    function populateSettingsFormInputs() {
+      const phoneInput = document.getElementById('settings-owner-whatsapp');
+      const gymNameInput = document.getElementById('settings-gym-name');
+      const adminNameInput = document.getElementById('settings-admin-name');
+      const gymPhoneInput = document.getElementById('settings-gym-phone');
+      const gymAddressInput = document.getElementById('settings-gym-address');
+      const logoUrlInput = document.getElementById('settings-logo-url');
+      const waTemplateInput = document.getElementById('settings-wa-template');
       const autoReceiptsInput = document.getElementById('settings-auto-receipts');
       const dailyReportsInput = document.getElementById('settings-daily-reports');
 
       if (phoneInput && gymProfile.ownerWhatsAppNumber) {
         phoneInput.value = gymProfile.ownerWhatsAppNumber;
       }
-      if (gymNameInput && gymProfile.gymName) {
-        gymNameInput.value = gymProfile.gymName;
+      if (gymNameInput) {
+        gymNameInput.value = gymProfile.gymName || 'GymPro';
       }
-      if (adminNameInput && gymProfile.adminName) {
-        adminNameInput.value = gymProfile.adminName;
+      if (adminNameInput) {
+        adminNameInput.value = gymProfile.adminName || 'Admin';
       }
+      if (gymPhoneInput) {
+        gymPhoneInput.value = gymProfile.gymPhone || '';
+      }
+      if (gymAddressInput) {
+        gymAddressInput.value = gymProfile.gymAddress || '';
+      }
+      if (logoUrlInput && !selectedPhotoFile) {
+        logoUrlInput.value = gymProfile.photoUrl || '';
+      }
+      if (waTemplateInput) {
+        waTemplateInput.value = gymProfile.whatsappReminderTemplate || DEFAULT_WA_TEMPLATES.en;
+      }
+      syncWhatsAppPresetButtons(gymProfile.whatsappReminderLang === 'hi' ? 'hi' : 'en');
+      bindWhatsAppPreviewInputs();
+      updateWhatsAppTemplatePreview();
 
       if (autoReceiptsInput) {
         autoReceiptsInput.checked = gymProfile.autoReceiptsEnabled !== false;
@@ -4358,22 +4617,24 @@
       }
 
       const currentPhoto = gymProfile.photoBase64 || gymProfile.photoUrl || '';
-      if (previewImg && placeholder) {
-        if (currentPhoto) {
-          previewImg.src = currentPhoto;
-          previewImg.classList.remove('hidden');
-          placeholder.classList.add('hidden');
-          if (removeBtn) removeBtn.classList.remove('hidden');
-        } else if (!selectedPhotoFile) {
-          previewImg.src = '';
-          previewImg.classList.add('hidden');
-          placeholder.classList.remove('hidden');
-          if (removeBtn) removeBtn.classList.add('hidden');
-          if (filenameSpan) filenameSpan.textContent = '';
-        }
+      if (!selectedPhotoFile) {
+        setSettingsLogoPreview(currentPhoto, '');
       }
     }
     window.populateSettingsFormInputs = populateSettingsFormInputs;
+
+    window.handleSettingsLogoUrlInput = function (rawVal) {
+      const url = String(rawVal || '').trim();
+      selectedPhotoFile = null;
+      const fileInput = document.getElementById('settings-photo-file-input');
+      if (fileInput) fileInput.value = '';
+      if (url) {
+        setSettingsLogoPreview(url, 'Image URL');
+      } else {
+        const fallbackBase64 = gymProfile.photoBase64 || '';
+        setSettingsLogoPreview(fallbackBase64, '');
+      }
+    };
 
     window.handleSettingsPhotoSelected = async function (e) {
       const file = e?.target?.files?.[0];
@@ -4384,26 +4645,22 @@
         return;
       }
 
-      selectedPhotoFile = file;
-
-      const previewImg = document.getElementById('settings-photo-preview');
-      const placeholder = document.getElementById('settings-photo-placeholder');
       const filenameSpan = document.getElementById('settings-photo-filename');
-      const removeBtn = document.getElementById('btn-remove-photo');
 
       try {
         const base64Str = await readFileAsBase64(file);
+        selectedPhotoFile = file;
         selectedPhotoFile._base64 = base64Str;
-        if (previewImg) {
-          previewImg.src = base64Str;
-          previewImg.classList.remove('hidden');
-        }
-        if (placeholder) placeholder.classList.add('hidden');
-        if (filenameSpan) filenameSpan.textContent = file.name;
-        if (removeBtn) removeBtn.classList.remove('hidden');
+        const logoUrlInput = document.getElementById('settings-logo-url');
+        if (logoUrlInput) logoUrlInput.value = '';
+        const kb = Math.max(1, Math.round(base64Str.length / 1024));
+        setSettingsLogoPreview(base64Str, `${file.name} (${kb}KB)`);
+        if (filenameSpan) filenameSpan.textContent = `${file.name} (${kb}KB)`;
       } catch (err) {
         console.error("FileReader error:", err);
-        showToast("Could not read image file", "error");
+        selectedPhotoFile = null;
+        if (e?.target) e.target.value = '';
+        showToast(err.message || "Could not read image file", "error");
       }
     };
 
@@ -4413,18 +4670,9 @@
       gymProfile.photoUrl = '';
       const fileInput = document.getElementById('settings-photo-file-input');
       if (fileInput) fileInput.value = '';
-      const previewImg = document.getElementById('settings-photo-preview');
-      const placeholder = document.getElementById('settings-photo-placeholder');
-      const filenameSpan = document.getElementById('settings-photo-filename');
-      const removeBtn = document.getElementById('btn-remove-photo');
-
-      if (previewImg) {
-        previewImg.src = '';
-        previewImg.classList.add('hidden');
-      }
-      if (placeholder) placeholder.classList.remove('hidden');
-      if (filenameSpan) filenameSpan.textContent = '';
-      if (removeBtn) removeBtn.classList.add('hidden');
+      const logoUrlInput = document.getElementById('settings-logo-url');
+      if (logoUrlInput) logoUrlInput.value = '';
+      setSettingsLogoPreview('', '');
     };
 
     window.renderSettingsView = async function () {
@@ -4446,13 +4694,21 @@
       const phoneInput = document.getElementById('settings-owner-whatsapp');
       const gymNameInput = document.getElementById('settings-gym-name');
       const adminNameInput = document.getElementById('settings-admin-name');
+      const gymPhoneInput = document.getElementById('settings-gym-phone');
+      const gymAddressInput = document.getElementById('settings-gym-address');
+      const logoUrlInput = document.getElementById('settings-logo-url');
+      const waTemplateInput = document.getElementById('settings-wa-template');
       const saveBtn = document.getElementById('btn-save-gym-profile');
       const saveBtnText = document.getElementById('btn-save-gym-profile-text');
       const statusText = document.getElementById('settings-save-status');
 
       const rawPhone = phoneInput ? phoneInput.value.trim() : '';
-      const gymName = gymNameInput ? gymNameInput.value.trim() : 'GymPro';
-      const adminName = adminNameInput ? adminNameInput.value.trim() : 'Admin';
+      const gymName = (gymNameInput ? gymNameInput.value.trim() : '') || 'GymPro';
+      const adminName = (adminNameInput ? adminNameInput.value.trim() : '') || 'Admin';
+      const gymPhone = gymPhoneInput ? gymPhoneInput.value.trim() : '';
+      const gymAddress = gymAddressInput ? gymAddressInput.value.trim() : '';
+      const typedLogoUrl = logoUrlInput ? logoUrlInput.value.trim() : '';
+      const waTemplate = (waTemplateInput ? waTemplateInput.value.trim() : '') || DEFAULT_WA_TEMPLATES.en;
 
       const digits = rawPhone.replace(/\D/g, '');
       const cleanPhone = digits.length > 10 ? digits.slice(-10) : digits;
@@ -4467,16 +4723,30 @@
       if (saveBtnText) saveBtnText.textContent = "Saving...";
       if (statusText) statusText.textContent = "Preparing photo...";
 
-      let photoBase64 = gymProfile.photoBase64 || gymProfile.photoUrl || '';
+      let photoBase64 = gymProfile.photoBase64 || '';
+      let photoUrl = typedLogoUrl;
 
-      // Convert selected file to Base64 data string directly via FileReader
       if (selectedPhotoFile) {
-        if (saveBtnText) saveBtnText.textContent = "Saving...";
         try {
           photoBase64 = selectedPhotoFile._base64 || await readFileAsBase64(selectedPhotoFile);
+          photoUrl = '';
         } catch (readErr) {
-          console.warn("Could not convert image to Base64:", readErr);
+          showToast(readErr.message || "Logo file is too large (must be under 200KB)", "error");
+          if (saveBtn) saveBtn.disabled = false;
+          if (saveBtnText) saveBtnText.textContent = "Save Settings";
+          if (statusText) statusText.textContent = '';
+          return;
         }
+      } else if (typedLogoUrl) {
+        photoBase64 = '';
+      }
+
+      if (photoBase64 && photoBase64.length > MAX_LOGO_BASE64_BYTES) {
+        showToast("Logo base64 exceeds 200KB limit. Please choose a smaller image or use a URL.", "error");
+        if (saveBtn) saveBtn.disabled = false;
+        if (saveBtnText) saveBtnText.textContent = "Save Settings";
+        if (statusText) statusText.textContent = '';
+        return;
       }
 
       const autoReceiptsInput = document.getElementById('settings-auto-receipts');
@@ -4484,12 +4754,18 @@
 
       const autoReceiptsEnabled = autoReceiptsInput ? autoReceiptsInput.checked : (gymProfile.autoReceiptsEnabled !== false);
       const dailyReportsEnabled = dailyReportsInput ? dailyReportsInput.checked : (gymProfile.dailyReportsEnabled !== false);
+      const waLang = gymProfile.whatsappReminderLang === 'hi' || /Namaste|Kripya/i.test(waTemplate) ? 'hi' : 'en';
 
       const updatedData = {
         gymName: gymName,
         adminName: adminName,
+        gymPhone: gymPhone,
+        gymAddress: gymAddress,
         ownerWhatsAppNumber: cleanPhone,
         photoBase64: photoBase64,
+        photoUrl: photoUrl,
+        whatsappReminderTemplate: waTemplate,
+        whatsappReminderLang: waLang,
         autoReceiptsEnabled: Boolean(autoReceiptsEnabled),
         dailyReportsEnabled: Boolean(dailyReportsEnabled)
       };
@@ -4507,7 +4783,7 @@
         selectedPhotoFile = null;
         showToast(`Gym settings saved for "${gymName}".`, "success");
         if (statusText) {
-          statusText.textContent = `Saved! WhatsApp (+91 ${cleanPhone}) ready.`;
+          statusText.textContent = `Saved! "${gymName}" updated across dashboard & WhatsApp.`;
           setTimeout(() => { if (statusText) statusText.textContent = ''; }, 4000);
         }
       } catch (err) {
@@ -7328,9 +7604,10 @@
         shiftRange: window._reportsShiftRange || 'month'
       });
 
-      // Month badge
+      // Month badge & printable white-label header
       const monthLabelEl = document.getElementById('rep-month-label');
       if (monthLabelEl) monthLabelEl.textContent = data.monthLabel;
+      if (typeof syncReportPrintHeader === 'function') syncReportPrintHeader(gymProfile);
 
       // KPI Card 1: Monthly Collection & 3-segment bar
       const colEl = document.getElementById('rep-kpi-collected');

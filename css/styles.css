@@ -2764,6 +2764,10 @@
     }
 
     /* ---------- 7. Business Reports Print Styles (A4 Clean Export) ---------- */
+    .rep-print-only {
+      display: none !important;
+    }
+
     @media print {
       @page {
         size: A4 portrait;
@@ -2809,6 +2813,10 @@
         display: block !important;
         width: 100% !important;
         max-width: 100% !important;
+      }
+
+      #reports-view .rep-print-only {
+        display: flex !important;
       }
     }
 

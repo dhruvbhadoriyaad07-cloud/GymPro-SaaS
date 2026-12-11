@@ -355,7 +355,11 @@
       function receipt(id) {
         var t = txs().filter(function (x) { return String(x.id) === id; })[0]; if (!t) return;
         var ph = phoneOf(memberOfTx(t)); if (!ph) { toast('No phone number found for ' + (t.name || 'this member'), 'error'); return; }
-        var msg = 'Hi ' + t.name + ', we received ' + inr(t.amount) + ' (' + (t.mode || 'Cash') + ') for ' + typeLabel(typeOf(t)) + ' on ' + fmt(txDate(t)) + '. Thank you! Regards, Gym Admin';
+        var prof = window.gymProfile || {};
+        var gymName = String(prof.gymName || '').trim() || 'GymPro';
+        var gymPhone = String(prof.gymPhone || prof.ownerWhatsAppNumber || '').trim();
+        var sig = gymPhone ? (gymName + ' (' + gymPhone + ')') : gymName;
+        var msg = 'Hi ' + t.name + ', we received ' + inr(t.amount) + ' (' + (t.mode || 'Cash') + ') for ' + typeLabel(typeOf(t)) + ' on ' + fmt(txDate(t)) + '. Thank you! Regards, ' + sig;
         window.open('https://wa.me/91' + ph + '?text=' + encodeURIComponent(msg), '_blank', 'noopener');
         toast('Opening WhatsApp receipt for ' + t.name);
       }
@@ -380,7 +384,7 @@
         else if ('pquick' in D) quick(true);
         else if ('pclose' in D) quick(false);
         else if (D.pwa) receipt(D.pwa);
-        else if (D.prem) { var m = memberBy(D.prem); if (m && window.sendWhatsAppReminder) window.sendWhatsAppReminder(m.name, phoneOf(m) || m.phone || '', fmt(expOf(m)), fee(m)); }
+        else if (D.prem) { var m = memberBy(D.prem); if (m && window.sendWhatsAppReminder) window.sendWhatsAppReminder(m.name, phoneOf(m) || m.phone || '', fmt(expOf(m)), Number(m.pendingAmount) > 0 ? Number(m.pendingAmount) : fee(m)); }
         else if (D.pren) { var r = memberBy(D.pren); if (r && window.openMemberRenewDrawer) window.openMemberRenewDrawer(r.id || r.memberId); }
       });
       document.addEventListener('mouseover', function (e) {
