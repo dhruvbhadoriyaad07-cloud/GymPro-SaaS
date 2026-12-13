@@ -2891,11 +2891,11 @@
       }
 
       .top.top-no-search .top-actions {
-        margin-left: 0;
+        margin-left: auto;
       }
 
       /* 2. Remove header clutter on mobile Payments tab; keep compact on other tabs */
-      .top.top-no-search .top-actions [data-new] {
+      .top.top-payments-view .top-actions [data-new] {
         display: none !important;
       }
 

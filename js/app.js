@@ -6403,10 +6403,11 @@
       const topTitle = document.getElementById('topbar-title');
       const topbarHeader = document.getElementById('topbar-header') || document.querySelector('.top');
       const topbarSearch = document.getElementById('topbar-search');
-      const hideTopSearch = targetView === 'payments';
+      const hideTopSearch = targetView === 'payments' || targetView === 'plans';
 
       if (topbarHeader) {
         topbarHeader.classList.toggle('top-no-search', hideTopSearch);
+        topbarHeader.classList.toggle('top-payments-view', targetView === 'payments');
       }
       if (topbarSearch) {
         topbarSearch.classList.toggle('hidden', hideTopSearch);
@@ -6637,7 +6638,7 @@
         document.querySelectorAll('.view-section').forEach(el => el.classList.add('hidden'));
         const topbarHeader = document.getElementById('topbar-header') || document.querySelector('.top');
         const topbarSearch = document.getElementById('topbar-search');
-        if (topbarHeader) topbarHeader.classList.add('top-no-search');
+        if (topbarHeader) topbarHeader.classList.add('top-no-search', 'top-payments-view');
         if (topbarSearch) topbarSearch.classList.add('hidden');
         const paymentsView = document.getElementById('payments-view');
         if (paymentsView) paymentsView.classList.remove('hidden');
