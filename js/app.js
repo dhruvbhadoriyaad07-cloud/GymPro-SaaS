@@ -1910,7 +1910,12 @@
         const session = rawSession === 'evening' ? 'evening' : 'morning';
         const time = String(parts.slice(2).join('|') || '').trim() || '—';
         if (!sessionsByKey.has(session)) {
-          sessionsByKey.set(session, { session, time, isLegacy: false });
+          sessionsByKey.set(session, {
+            session,
+            time,
+            isLegacy: false,
+            timeUnknown: time === '—' || time === 'Recorded'
+          });
         }
       }
 
@@ -2485,10 +2490,16 @@
             const isExpired = expDateStr && days < 0;
             const expiryPill = formatDaysLeftPill(expDateStr);
 
+            const statusOrBothPillHtml = sessions.length === 2
+              ? `<span class="att-both-pill" title="Checked in for both Morning & Evening batches"><span class="ah-cal-dots"><span class="ah-dot-morning"></span><span class="ah-dot-evening"></span></span>Both</span>`
+              : `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/90 shadow-2xs">
+                   <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>${isViewingToday ? 'Present' : 'Recorded'}
+                 </span>`;
+
             const actionHtml = isExpired
               ? `<div class="inline-flex items-center justify-end gap-1.5 flex-wrap">
                    ${historyBtnHtml}
-                   ${secondSessionBtnHtml}
+                   ${sessions.length === 2 ? `<span class="att-both-pill" title="Checked in for both batches"><span class="ah-cal-dots"><span class="ah-dot-morning"></span><span class="ah-dot-evening"></span></span>Both</span>` : secondSessionBtnHtml}
                    <button type="button" onclick="window.openMemberRenewDrawer('${safeDocId}')"
                      class="btn-renew-pill inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 rounded-xl shadow-md shadow-blue-500/25 active:scale-95 transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0"
                      title="Add Fees" style="color: #fff !important;">
@@ -2497,9 +2508,7 @@
                  </div>`
               : `<div class="inline-flex items-center justify-end gap-1.5 flex-wrap">
                    ${historyBtnHtml}
-                   <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/90 shadow-2xs">
-                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>${isViewingToday ? 'Present' : 'Recorded'}
-                   </span>
+                   ${statusOrBothPillHtml}
                    ${secondSessionBtnHtml}
                  </div>`;
 
@@ -2609,6 +2618,12 @@
               expiryPillMobile = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>${days}d left</span>`;
             }
 
+            const mobileStatusOrBothPill = sessions.length === 2
+              ? `<span class="att-both-pill" title="Checked in for both batches"><span class="ah-cal-dots"><span class="ah-dot-morning"></span><span class="ah-dot-evening"></span></span>Both</span>`
+              : `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/90 shadow-2xs">
+                   <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>${isViewingToday ? 'Present' : 'Recorded'}
+                 </span>`;
+
             const rightActionMobile = isExpiredOrUnpaid
               ? `<div class="flex flex-col items-end gap-1 shrink-0">
                    <div class="flex items-center gap-1.5">
@@ -2630,14 +2645,12 @@
                        Add Fees
                      </button>
                    </div>
-                   ${secondSessionBtnMobile}
+                   ${sessions.length === 2 ? `<span class="att-both-pill" title="Checked in for both batches"><span class="ah-cal-dots"><span class="ah-dot-morning"></span><span class="ah-dot-evening"></span></span>Both</span>` : secondSessionBtnMobile}
                  </div>`
               : `<div class="flex flex-col items-end gap-1 shrink-0">
                    <div class="flex items-center gap-1.5">
                      ${historyBtnMobile}
-                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/90 shadow-2xs">
-                       <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>${isViewingToday ? 'Present' : 'Recorded'}
-                     </span>
+                     ${mobileStatusOrBothPill}
                    </div>
                    ${secondSessionBtnMobile}
                  </div>`;
@@ -2942,12 +2955,27 @@
       }
 
       const sessionToken = `${today}|${targetSession}|${nowTime}`;
+      // Preserve any existing legacy single-session record (plain YYYY-MM-DD + lastCheckInTime)
+      // BEFORE overwriting lastCheckInTime/session so Morning is never lost when Evening is added!
+      const tokensToAdd = [today];
+      for (const prev of existingSessions) {
+        if (prev.isLegacy && prev.session !== targetSession) {
+          const prevTime = (!prev.timeUnknown && prev.time && prev.time !== '—') ? prev.time : 'Recorded';
+          const preservedToken = `${today}|${prev.session}|${prevTime}`;
+          if (!tokensToAdd.includes(preservedToken)) {
+            tokensToAdd.push(preservedToken);
+          }
+        }
+      }
+      if (!tokensToAdd.includes(sessionToken)) {
+        tokensToAdd.push(sessionToken);
+      }
 
       try {
         if (isFirebaseLive && db) {
           const docRef = doc(db, 'members', member.id);
           await updateDoc(docRef, {
-            attendanceHistory: arrayUnion(today, sessionToken),
+            attendanceHistory: arrayUnion(...tokensToAdd),
             lastCheckIn: today,
             lastCheckInTime: nowTime,
             lastCheckInTimestamp: serverTimestamp(),
@@ -2961,11 +2989,10 @@
       if (!Array.isArray(member.attendanceHistory)) {
         member.attendanceHistory = [];
       }
-      if (!member.attendanceHistory.includes(today)) {
-        member.attendanceHistory.push(today);
-      }
-      if (!member.attendanceHistory.includes(sessionToken)) {
-        member.attendanceHistory.push(sessionToken);
+      for (const tok of tokensToAdd) {
+        if (!member.attendanceHistory.includes(tok)) {
+          member.attendanceHistory.push(tok);
+        }
       }
       member.lastCheckIn = today;
       member.lastCheckInTime = nowTime;

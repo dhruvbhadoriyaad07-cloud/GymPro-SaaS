@@ -681,6 +681,23 @@
       return mins < cutoffMins ? 'morning' : 'evening';
     }
 
+    function formatMemberInTime(member) {
+      if (member && member.lastCheckInTimestamp) {
+        try {
+          if (typeof member.lastCheckInTimestamp.toDate === 'function') {
+            return member.lastCheckInTimestamp.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          } else if (member.lastCheckInTimestamp.seconds) {
+            return new Date(member.lastCheckInTimestamp.seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          } else if (member.lastCheckInTimestamp instanceof Date) {
+            return member.lastCheckInTimestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          }
+        } catch (e) {
+          return member.lastCheckInTime || '—';
+        }
+      }
+      return (member && member.lastCheckInTime) ? member.lastCheckInTime : '—';
+    }
+
     function getMemberSessionsForDate(member, dateStr) {
       const hist = Array.isArray(member?.attendanceHistory) ? member.attendanceHistory : [];
       const sessions = new Map();
@@ -689,14 +706,25 @@
         const parts = entry.split('|');
         const session = String(parts[1] || '').toLowerCase() === 'evening' ? 'evening' : 'morning';
         const time = String(parts.slice(2).join('|') || '').trim() || '—';
-        if (!sessions.has(session)) sessions.set(session, { session, time });
+        if (!sessions.has(session)) {
+          sessions.set(session, {
+            session,
+            time,
+            isLegacy: false,
+            timeUnknown: time === '—' || time === 'Recorded'
+          });
+        }
       }
       if (sessions.size === 0 && (hist.includes(dateStr) || member?.lastCheckIn === dateStr)) {
-        const legacyTime = member?.lastCheckInTime || '—';
-        const inferred = (member?.session === 'evening' || member?.session === 'morning')
-          ? member.session
-          : detectBatchSession(member?.lastCheckInTimestamp || member?.lastCheckInTime || legacyTime);
-        sessions.set(inferred, { session: inferred, time: legacyTime });
+        if (member?.lastCheckIn === dateStr) {
+          const legacyTime = formatMemberInTime(member);
+          const inferred = (member?.session === 'evening' || member?.session === 'morning')
+            ? member.session
+            : detectBatchSession(member?.lastCheckInTimestamp || member?.lastCheckInTime || legacyTime);
+          sessions.set(inferred, { session: inferred, time: legacyTime, isLegacy: true, timeUnknown: legacyTime === '—' });
+        } else {
+          sessions.set('morning', { session: 'morning', time: '—', isLegacy: true, timeUnknown: true });
+        }
       }
       return Array.from(sessions.values());
     }
@@ -842,6 +870,21 @@
       const existingSessionEntry = todaySessions.find(s => s.session === currentSession) || null;
       const alreadyCheckedIn = Boolean(existingSessionEntry);
       const sessionToken = `${todayStr}|${currentSession}|${currentTime}`;
+      // Preserve any existing legacy single-session check-in (e.g., plain date + Morning time)
+      // BEFORE overwriting lastCheckInTime so Morning is never lost when Evening is scanned!
+      const tokensToAdd = [todayStr];
+      for (const prev of todaySessions) {
+        if (prev.isLegacy && prev.session !== currentSession) {
+          const prevTime = (!prev.timeUnknown && prev.time && prev.time !== '—') ? prev.time : 'Recorded';
+          const preservedToken = `${todayStr}|${prev.session}|${prevTime}`;
+          if (!tokensToAdd.includes(preservedToken)) {
+            tokensToAdd.push(preservedToken);
+          }
+        }
+      }
+      if (!tokensToAdd.includes(sessionToken)) {
+        tokensToAdd.push(sessionToken);
+      }
 
       const expiryRaw = member.expiryDate || member.planExpiryDate || member.expiry || '';
       const daysLeft = calculateDaysLeft(expiryRaw);
@@ -856,13 +899,14 @@
           try {
             const memberDocRef = doc(db, 'members', member.id);
             await updateDoc(memberDocRef, {
-              attendanceHistory: arrayUnion(todayStr, sessionToken),
+              attendanceHistory: arrayUnion(...tokensToAdd),
               lastCheckIn: todayStr,
               lastCheckInTime: currentTime,
               lastCheckInTimestamp: serverTimestamp()
             });
-            if (!hist.includes(todayStr)) hist.push(todayStr);
-            hist.push(sessionToken);
+            for (const tok of tokensToAdd) {
+              if (!hist.includes(tok)) hist.push(tok);
+            }
           } catch (err) {
             console.error("Firestore attendance write error (expired):", err);
           }
@@ -949,7 +993,7 @@
       try {
         const memberDocRef = doc(db, 'members', member.id);
         await updateDoc(memberDocRef, {
-          attendanceHistory: arrayUnion(todayStr, sessionToken),
+          attendanceHistory: arrayUnion(...tokensToAdd),
           lastCheckIn: todayStr,
           lastCheckInTime: currentTime,
           lastCheckInTimestamp: serverTimestamp()
