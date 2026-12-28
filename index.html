@@ -856,7 +856,26 @@
                 </div>
               </div>
 
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by batch">
+                  <button type="button" id="att-batch-filter-all" onclick="window.setAttendanceBatchFilter('all')"
+                    class="is-active inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border bg-blue-600 border-blue-600 shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0">
+                    All (<span id="att-batch-count-all">0</span>)
+                  </button>
+                  <button type="button" id="att-batch-filter-morning" onclick="window.setAttendanceBatchFilter('morning')"
+                    class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200/90 transition-all cursor-pointer whitespace-nowrap shrink-0">
+                    <span>☀️</span> Morning (<span id="att-batch-count-morning">0</span>)
+                  </button>
+                  <button type="button" id="att-batch-filter-evening" onclick="window.setAttendanceBatchFilter('evening')"
+                    class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200/90 transition-all cursor-pointer whitespace-nowrap shrink-0">
+                    <span>🌙</span> Evening (<span id="att-batch-count-evening">0</span>)
+                  </button>
+                </div>
+                <button type="button" onclick="window.openBatchTimingsModal()"
+                  class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-[11px] sm:text-xs font-bold text-slate-700 shadow-2xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  title="Edit Morning & Evening Batch Timings">
+                  <span>⚙️</span> Timings
+                </button>
                 <span
                   class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200/90 text-xs font-bold text-slate-700 font-mono shadow-2xs">
                   <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
@@ -1868,9 +1887,115 @@
 
           </div><!-- ════ End Gym Profile Card ════ -->
 
+          <!-- ════ Batch Timings Card ════ -->
+          <div class="card rounded-3xl bg-white border border-gray-200/80 p-5 sm:p-7 shadow-sm space-y-5">
+            <div class="flex items-start justify-between gap-3 flex-wrap">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200/70 flex items-center justify-center text-lg shrink-0">
+                  ⏰
+                </div>
+                <div>
+                  <h3 class="text-base sm:text-lg font-extrabold text-gray-900 font-sans">Batch Timings</h3>
+                  <p class="text-xs text-gray-500 font-medium">Set your gym's Morning & Evening hours for automatic attendance tagging.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div>
+                <label for="settings-morning-start"
+                  class="block text-[11px] font-bold uppercase tracking-wider text-amber-700 mb-1.5">☀️ Morning Start</label>
+                <input type="time" id="settings-morning-start" value="05:00"
+                  class="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-900 font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 transition-all">
+              </div>
+              <div>
+                <label for="settings-morning-end"
+                  class="block text-[11px] font-bold uppercase tracking-wider text-amber-700 mb-1.5">Morning End</label>
+                <input type="time" id="settings-morning-end" value="12:00"
+                  class="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-900 font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500 transition-all">
+              </div>
+              <div>
+                <label for="settings-evening-start"
+                  class="block text-[11px] font-bold uppercase tracking-wider text-indigo-700 mb-1.5">🌙 Evening Start</label>
+                <input type="time" id="settings-evening-start" value="14:00"
+                  class="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-900 font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-all">
+              </div>
+              <div>
+                <label for="settings-evening-end"
+                  class="block text-[11px] font-bold uppercase tracking-wider text-indigo-700 mb-1.5">Evening End</label>
+                <input type="time" id="settings-evening-end" value="22:00"
+                  class="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-900 font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition-all">
+              </div>
+            </div>
+
+            <p id="settings-batch-timings-error" class="hidden text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2"></p>
+
+            <div class="flex items-center justify-between gap-3 flex-wrap pt-2 border-t border-gray-100">
+              <p class="text-[11px] text-gray-500">Check-ins before <strong>Evening Start</strong> count as Morning; at or after count as Evening.</p>
+              <button type="button" id="settings-save-batch-timings-btn" onclick="window.saveBatchTimings('settings')"
+                class="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-sm active:scale-95 transition-all cursor-pointer whitespace-nowrap">
+                Save Timings
+              </button>
+            </div>
+          </div><!-- ════ End Batch Timings Card ════ -->
+
         </div><!-- ════ End #settings-view ════ -->
 
       </main>
+    </div>
+  </div>
+
+  <!-- ─────────────────────────────────────────────────
+     BATCH TIMINGS QUICK MODAL (ATTENDANCE TAB)
+  ───────────────────────────────────────────────── -->
+  <div id="batchTimingsModal" onclick="if(event.target === this) window.closeBatchTimingsModal()"
+    class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm hidden opacity-0 transition-opacity duration-200">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-5 sm:p-6 space-y-4">
+      <div class="flex items-center justify-between gap-3">
+        <div>
+          <h3 class="text-base font-extrabold text-slate-900">⚙️ Batch Timings</h3>
+          <p class="text-xs text-slate-500 mt-0.5">Customize Morning & Evening check-in hours.</p>
+        </div>
+        <button type="button" onclick="window.closeBatchTimingsModal()"
+          class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center cursor-pointer transition-colors"
+          aria-label="Close">✕</button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label for="modal-morning-start" class="block text-[11px] font-bold uppercase tracking-wider text-amber-700 mb-1">☀️ Morning Start</label>
+          <input type="time" id="modal-morning-start" value="05:00"
+            class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-900 font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500">
+        </div>
+        <div>
+          <label for="modal-morning-end" class="block text-[11px] font-bold uppercase tracking-wider text-amber-700 mb-1">Morning End</label>
+          <input type="time" id="modal-morning-end" value="12:00"
+            class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-900 font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/30 focus:border-amber-500">
+        </div>
+        <div>
+          <label for="modal-evening-start" class="block text-[11px] font-bold uppercase tracking-wider text-indigo-700 mb-1">🌙 Evening Start</label>
+          <input type="time" id="modal-evening-start" value="14:00"
+            class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-900 font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500">
+        </div>
+        <div>
+          <label for="modal-evening-end" class="block text-[11px] font-bold uppercase tracking-wider text-indigo-700 mb-1">Evening End</label>
+          <input type="time" id="modal-evening-end" value="22:00"
+            class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-900 font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500">
+        </div>
+      </div>
+
+      <p id="modal-batch-timings-error" class="hidden text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2"></p>
+
+      <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+        <button type="button" onclick="window.closeBatchTimingsModal()"
+          class="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer transition-colors">
+          Cancel
+        </button>
+        <button type="button" id="modal-save-batch-timings-btn" onclick="window.saveBatchTimings('modal')"
+          class="px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-sm cursor-pointer transition-all">
+          Save Timings
+        </button>
+      </div>
     </div>
   </div>
 
@@ -2414,7 +2539,7 @@
           </button>
         </div>
         <div class="grid grid-cols-12 gap-2 items-end">
-          <div class="col-span-7">
+          <div class="col-span-7 min-w-0">
             <label for="ph-renew-plan-select"
               class="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">Select Plan</label>
             <select id="ph-renew-plan-select" onchange="onDrawerRenewPlanChange()"
@@ -2426,13 +2551,42 @@
               <option value="1 Year" data-months="12" data-price="12000">1 Year — ₹12,000</option>
             </select>
           </div>
-          <div class="col-span-5">
+          <div class="col-span-5 min-w-0">
             <label for="ph-renew-amount-input"
               class="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">Amount (₹)</label>
             <input type="number" id="ph-renew-amount-input" min="0" step="1" oninput="updateDrawerRenewPreview(false)"
               onchange="updateDrawerRenewPreview(false)"
               class="w-full px-2.5 py-2 text-xs font-bold text-gray-900 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
               placeholder="1500">
+          </div>
+        </div>
+        <!-- Rejoin Quick-Toggle (shown only for EXPIRED members) -->
+        <div id="ph-renew-rejoin-toggle"
+          class="hidden grid grid-cols-2 gap-1 p-0.5 bg-gray-100 border border-gray-200 rounded-lg">
+          <button type="button" id="ph-renew-mode-today" onclick="setDrawerRenewStartMode('today')"
+            class="px-2 py-1.5 text-[11px] font-bold rounded-md bg-white text-blue-600 shadow-sm transition-all cursor-pointer truncate">
+            Start Today (Rejoin)
+          </button>
+          <button type="button" id="ph-renew-mode-expiry" onclick="setDrawerRenewStartMode('expiry')"
+            class="px-2 py-1.5 text-[11px] font-semibold rounded-md text-gray-500 hover:text-gray-800 transition-all cursor-pointer truncate">
+            From Last Expiry
+          </button>
+        </div>
+        <!-- Editable Cycle Start / Cycle End Date Pickers -->
+        <div class="grid grid-cols-2 gap-2">
+          <div class="min-w-0">
+            <label for="ph-renew-start-input"
+              class="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">Cycle Start</label>
+            <input type="date" id="ph-renew-start-input"
+              oninput="onDrawerRenewStartDateChange()" onchange="onDrawerRenewStartDateChange()"
+              class="w-full min-w-0 px-2.5 py-2 text-xs font-semibold text-gray-800 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
+          </div>
+          <div class="min-w-0">
+            <label for="ph-renew-end-input"
+              class="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">Cycle End</label>
+            <input type="date" id="ph-renew-end-input"
+              oninput="onDrawerRenewEndDateChange()" onchange="onDrawerRenewEndDateChange()"
+              class="w-full min-w-0 px-2.5 py-2 text-xs font-semibold text-gray-800 bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
           </div>
         </div>
         <div class="flex items-center justify-between gap-2 pt-0.5">

@@ -42,10 +42,18 @@
     window.activePlanFilter = activePlanFilter;
     let activeFilter = 'all';
     let searchQuery = '';
+    let attendanceSearchQuery = '';
     let initPaymentsTab = null;
     const DEFAULT_WA_TEMPLATES = {
       en: 'Hi {name}, your membership at {gymName} expired on {dueDate}. Please pay ₹{amount} to renew and continue your workouts. Need help? Call {phone}.',
       hi: 'Namaste {name} ji, {gymName} par aapka plan {dueDate} ko expire ho gaya hai. Kripya ₹{amount} jama karke apna workout jaari rakhein. Sampark karein: {phone}.'
+    };
+
+    const DEFAULT_BATCH_TIMINGS = {
+      morningStart: '05:00',
+      morningEnd: '12:00',
+      eveningStart: '14:00',
+      eveningEnd: '22:00'
     };
 
     let gymProfile = {
@@ -59,11 +67,14 @@
       whatsappReminderTemplate: DEFAULT_WA_TEMPLATES.en,
       whatsappReminderLang: 'en',
       autoReceiptsEnabled: true,
-      dailyReportsEnabled: true
+      dailyReportsEnabled: true,
+      batchTimings: { ...DEFAULT_BATCH_TIMINGS }
     };
     window.gymProfile = gymProfile;
     window.DEFAULT_WA_TEMPLATES = DEFAULT_WA_TEMPLATES;
+    window.DEFAULT_BATCH_TIMINGS = DEFAULT_BATCH_TIMINGS;
     let selectedPhotoFile = null;
+    let activeAttendanceBatchFilter = 'all'; // 'all' | 'morning' | 'evening'
 
     // ── Shared Number & Date Safety Helpers ──────────────
     function safeFinite(val, fallback = 0) {
@@ -1717,6 +1728,380 @@
     }
     window.formatDaysLeftPill = formatDaysLeftPill;
 
+    function getSearchRank(member, query) {
+      const q = String(query || '').trim().toLowerCase();
+      if (!q) return 0;
+
+      const name = String(member?.name || '').trim().toLowerCase();
+      const rawPhone = String(member?.phone || member?.phoneNumber || member?.mobile || member?.contact || '').trim().toLowerCase();
+      const memberId = String(member?.memberId || member?.id || '').trim().toLowerCase();
+      const qDigits = q.replace(/\D/g, '');
+      const phoneDigits = rawPhone.replace(/\D/g, '');
+
+      // Rank 0 (Highest): Full name starts with query
+      if (name.startsWith(q)) return 0;
+
+      // Rank 1: Any subsequent word / surname in the name starts with query
+      if (name) {
+        const words = name.split(/\s+/).filter(Boolean);
+        for (let i = 1; i < words.length; i++) {
+          if (words[i].startsWith(q)) return 1;
+        }
+      }
+
+      // Rank 2: Phone number or Member ID starts with query
+      if (
+        (rawPhone && rawPhone.startsWith(q)) ||
+        (qDigits.length > 0 && phoneDigits.startsWith(qDigits)) ||
+        (memberId && memberId.startsWith(q))
+      ) {
+        return 2;
+      }
+
+      // Rank 3: Substring match anywhere in name, phone, or Member ID
+      if (
+        name.includes(q) ||
+        rawPhone.includes(q) ||
+        (qDigits.length > 0 && phoneDigits.includes(qDigits)) ||
+        (qDigits.startsWith('91') && qDigits.length > 2 && phoneDigits.includes(qDigits.slice(2))) ||
+        memberId.includes(q)
+      ) {
+        return 3;
+      }
+
+      return 4;
+    }
+    window.getSearchRank = getSearchRank;
+
+    function sortMembersBySearchRank(list, query) {
+      const q = String(query || '').trim().toLowerCase();
+      if (!q) return list;
+      return [...(Array.isArray(list) ? list : [])].sort((a, b) => {
+        const rankDiff = getSearchRank(a, q) - getSearchRank(b, q);
+        if (rankDiff !== 0) return rankDiff;
+        const aName = String(a?.name || '').trim().toLowerCase();
+        const bName = String(b?.name || '').trim().toLowerCase();
+        return aName.localeCompare(bName);
+      });
+    }
+    window.sortMembersBySearchRank = sortMembersBySearchRank;
+
+    function matchesAttendanceSearch(m, query) {
+      const q = String(query || '').trim().toLowerCase();
+      if (!q) return true;
+      const name = String(m?.name || '').toLowerCase();
+      if (name.includes(q)) return true;
+
+      const rawPhone = String(m?.phone || m?.phoneNumber || m?.mobile || m?.contact || '').toLowerCase();
+      if (rawPhone.includes(q)) return true;
+
+      const memberId = String(m?.memberId || m?.id || '').toLowerCase();
+      if (memberId.includes(q)) return true;
+
+      const qDigits = q.replace(/\D/g, '');
+      if (qDigits) {
+        const phoneDigits = rawPhone.replace(/\D/g, '');
+        if (phoneDigits.includes(qDigits)) return true;
+        if (qDigits.startsWith('91') && qDigits.length > 2 && phoneDigits.includes(qDigits.slice(2))) return true;
+      }
+      return false;
+    }
+
+    // ── Batch Timings & Session Helpers ───────────────────
+    function normalizeBatchTime(val, fallback) {
+      const s = String(val || '').trim();
+      return /^\d{2}:\d{2}$/.test(s) ? s : fallback;
+    }
+
+    function getBatchTimings() {
+      const raw = (gymProfile && gymProfile.batchTimings && typeof gymProfile.batchTimings === 'object')
+        ? gymProfile.batchTimings
+        : {};
+      return {
+        morningStart: normalizeBatchTime(raw.morningStart, DEFAULT_BATCH_TIMINGS.morningStart),
+        morningEnd: normalizeBatchTime(raw.morningEnd, DEFAULT_BATCH_TIMINGS.morningEnd),
+        eveningStart: normalizeBatchTime(raw.eveningStart, DEFAULT_BATCH_TIMINGS.eveningStart),
+        eveningEnd: normalizeBatchTime(raw.eveningEnd, DEFAULT_BATCH_TIMINGS.eveningEnd)
+      };
+    }
+    window.getBatchTimings = getBatchTimings;
+
+    function timeStrToMinutes(timeStr) {
+      if (!timeStr) return null;
+      const s = String(timeStr).trim();
+      // 24-hour HH:MM
+      const m24 = s.match(/^(\d{1,2}):(\d{2})$/);
+      if (m24) {
+        const h = parseInt(m24[1], 10);
+        const m = parseInt(m24[2], 10);
+        if (h >= 0 && h < 24 && m >= 0 && m < 60) return h * 60 + m;
+      }
+      // 12-hour HH:MM AM/PM
+      const m12 = s.match(/^(\d{1,2}):(\d{2})\s*(am|pm)$/i);
+      if (m12) {
+        let h = parseInt(m12[1], 10);
+        const m = parseInt(m12[2], 10);
+        const meridiem = m12[3].toLowerCase();
+        if (meridiem === 'pm' && h < 12) h += 12;
+        if (meridiem === 'am' && h === 12) h = 0;
+        if (h >= 0 && h < 24 && m >= 0 && m < 60) return h * 60 + m;
+      }
+      return null;
+    }
+
+    function detectBatchSession(timeOrDate, timingsOverride) {
+      const timings = timingsOverride || getBatchTimings();
+      const cutoffMins = timeStrToMinutes(timings.eveningStart) ?? (14 * 60);
+      let mins = null;
+      if (timeOrDate instanceof Date && !Number.isNaN(timeOrDate.getTime())) {
+        mins = timeOrDate.getHours() * 60 + timeOrDate.getMinutes();
+      } else if (typeof timeOrDate === 'object' && timeOrDate !== null) {
+        if (typeof timeOrDate.toDate === 'function') {
+          const d = timeOrDate.toDate();
+          if (d && !Number.isNaN(d.getTime())) mins = d.getHours() * 60 + d.getMinutes();
+        } else if (timeOrDate.seconds) {
+          const d = new Date(timeOrDate.seconds * 1000);
+          if (!Number.isNaN(d.getTime())) mins = d.getHours() * 60 + d.getMinutes();
+        }
+      } else if (typeof timeOrDate === 'string') {
+        mins = timeStrToMinutes(timeOrDate);
+      }
+      if (mins === null) {
+        const now = new Date();
+        mins = now.getHours() * 60 + now.getMinutes();
+      }
+      return mins < cutoffMins ? 'morning' : 'evening';
+    }
+    window.detectBatchSession = detectBatchSession;
+
+    function formatMemberInTime(m) {
+      if (m && m.lastCheckInTimestamp) {
+        try {
+          if (typeof m.lastCheckInTimestamp.toDate === 'function') {
+            return m.lastCheckInTimestamp.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          } else if (m.lastCheckInTimestamp.seconds) {
+            return new Date(m.lastCheckInTimestamp.seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          } else if (m.lastCheckInTimestamp instanceof Date) {
+            return m.lastCheckInTimestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          }
+        } catch (e) {
+          return m.lastCheckInTime || '—';
+        }
+      }
+      return (m && m.lastCheckInTime) ? m.lastCheckInTime : '—';
+    }
+
+    function getMemberSessionsForDate(m, dateStr, timingsOverride) {
+      const timings = timingsOverride || getBatchTimings();
+      const hist = Array.isArray(m?.attendanceHistory) ? m.attendanceHistory : [];
+      const sessionsByKey = new Map();
+
+      // 1. Parse session-tagged tokens: "YYYY-MM-DD|morning|09:23 AM"
+      for (const entry of hist) {
+        if (typeof entry !== 'string') continue;
+        if (!entry.startsWith(dateStr + '|')) continue;
+        const parts = entry.split('|');
+        const rawSession = String(parts[1] || '').toLowerCase();
+        const session = rawSession === 'evening' ? 'evening' : 'morning';
+        const time = String(parts.slice(2).join('|') || '').trim() || '—';
+        if (!sessionsByKey.has(session)) {
+          sessionsByKey.set(session, { session, time, isLegacy: false });
+        }
+      }
+
+      // 2. Backward compatibility: legacy record with only date string / lastCheckIn
+      if (sessionsByKey.size === 0 && (hist.includes(dateStr) || m?.lastCheckIn === dateStr)) {
+        const legacyTime = formatMemberInTime(m);
+        const inferredSession = m?.session === 'evening' || m?.session === 'morning'
+          ? m.session
+          : detectBatchSession(m?.lastCheckInTimestamp || m?.lastCheckInTime || legacyTime, timings);
+        sessionsByKey.set(inferredSession, { session: inferredSession, time: legacyTime, isLegacy: true });
+      }
+
+      const ordered = [];
+      if (sessionsByKey.has('morning')) ordered.push(sessionsByKey.get('morning'));
+      if (sessionsByKey.has('evening')) ordered.push(sessionsByKey.get('evening'));
+      return ordered;
+    }
+    window.getMemberSessionsForDate = getMemberSessionsForDate;
+
+    function buildSessionPillHtml(entry, compact) {
+      const isEvening = entry.session === 'evening';
+      const icon = isEvening ? '🌙' : '☀️';
+      const sizeCls = compact
+        ? 'px-2 py-0.5 text-[11px]'
+        : 'px-2.5 py-1 text-xs';
+      const colorCls = isEvening
+        ? 'att-session-pill-evening bg-sky-100 text-sky-700 border-sky-300'
+        : 'att-session-pill-morning bg-amber-50 text-amber-800 border-amber-200/90';
+      return `<span class="inline-flex items-center gap-1 ${sizeCls} rounded-full border font-mono font-bold shadow-2xs whitespace-nowrap ${colorCls}"><span>${icon}</span><span>${entry.time}</span></span>`;
+    }
+
+    function buildSecondSessionButtonHtml(safeDocId, sessions, compact) {
+      if (!Array.isArray(sessions) || sessions.length !== 1) return '';
+      const currentSession = detectBatchSession(new Date());
+      const hasCurrent = sessions.some(s => s.session === currentSession);
+      if (hasCurrent) return '';
+      const isEvening = currentSession === 'evening';
+      const label = isEvening ? '+ Evening' : '+ Morning';
+      const sizeCls = compact ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1 text-[11px]';
+      const colorCls = isEvening
+        ? 'att-btn-second-evening bg-sky-100 hover:bg-sky-200 text-sky-700 border-sky-300'
+        : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200';
+      return `<button type="button" onclick="window.markMemberPresent('${safeDocId}', '${currentSession}')" class="inline-flex items-center gap-1 ${sizeCls} rounded-full border font-bold whitespace-nowrap cursor-pointer transition-colors ${colorCls}" title="Mark ${currentSession} batch check-in">${label}</button>`;
+    }
+
+    function syncBatchFilterPillStyles(allCount, morningCount, eveningCount) {
+      const btnAll = document.getElementById('att-batch-filter-all');
+      const btnMorning = document.getElementById('att-batch-filter-morning');
+      const btnEvening = document.getElementById('att-batch-filter-evening');
+      const countAll = document.getElementById('att-batch-count-all');
+      const countMorning = document.getElementById('att-batch-count-morning');
+      const countEvening = document.getElementById('att-batch-count-evening');
+      if (countAll) countAll.textContent = String(allCount);
+      if (countMorning) countMorning.textContent = String(morningCount);
+      if (countEvening) countEvening.textContent = String(eveningCount);
+
+      const base = 'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold border transition-all cursor-pointer whitespace-nowrap shrink-0';
+      const activeAll = `${base} is-active bg-blue-600 border-blue-600 shadow-sm`;
+      const activeMorning = `${base} is-active bg-amber-500 border-amber-500 shadow-sm`;
+      const activeEvening = `${base} is-active bg-sky-500 border-sky-500 shadow-sm`;
+      const inactive = `${base} bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200/90`;
+
+      if (btnAll) btnAll.className = activeAttendanceBatchFilter === 'all' ? activeAll : inactive;
+      if (btnMorning) btnMorning.className = activeAttendanceBatchFilter === 'morning' ? activeMorning : inactive;
+      if (btnEvening) btnEvening.className = activeAttendanceBatchFilter === 'evening' ? activeEvening : inactive;
+    }
+
+    window.setAttendanceBatchFilter = function (batch) {
+      const normalized = (batch === 'morning' || batch === 'evening') ? batch : 'all';
+      activeAttendanceBatchFilter = normalized;
+      if (typeof updateTodayAttendanceTable === 'function') {
+        updateTodayAttendanceTable(allMembers);
+      }
+    };
+
+    function populateBatchTimingsInputs() {
+      const t = getBatchTimings();
+      const map = [
+        ['settings-morning-start', t.morningStart],
+        ['settings-morning-end', t.morningEnd],
+        ['settings-evening-start', t.eveningStart],
+        ['settings-evening-end', t.eveningEnd],
+        ['modal-morning-start', t.morningStart],
+        ['modal-morning-end', t.morningEnd],
+        ['modal-evening-start', t.eveningStart],
+        ['modal-evening-end', t.eveningEnd]
+      ];
+      map.forEach(([id, val]) => {
+        const el = document.getElementById(id);
+        if (el) el.value = val;
+      });
+    }
+    window.populateBatchTimingsInputs = populateBatchTimingsInputs;
+
+    function validateBatchTimings(timings) {
+      const mStart = timeStrToMinutes(timings.morningStart);
+      const mEnd = timeStrToMinutes(timings.morningEnd);
+      const eStart = timeStrToMinutes(timings.eveningStart);
+      const eEnd = timeStrToMinutes(timings.eveningEnd);
+      if (mStart === null || mEnd === null || eStart === null || eEnd === null) {
+        return 'Please enter valid morning and evening times.';
+      }
+      if (mStart >= mEnd) {
+        return 'Morning Start must be earlier than Morning End.';
+      }
+      if (mEnd > eStart) {
+        return 'Morning End must be on or before Evening Start.';
+      }
+      if (eStart >= eEnd) {
+        return 'Evening Start must be earlier than Evening End.';
+      }
+      return '';
+    }
+
+    window.openBatchTimingsModal = function () {
+      populateBatchTimingsInputs();
+      const errEl = document.getElementById('modal-batch-timings-error');
+      if (errEl) {
+        errEl.textContent = '';
+        errEl.classList.add('hidden');
+      }
+      const modal = document.getElementById('batchTimingsModal');
+      if (modal) {
+        modal.classList.remove('hidden');
+        requestAnimationFrame(() => modal.classList.remove('opacity-0'));
+      }
+    };
+
+    window.closeBatchTimingsModal = function () {
+      const modal = document.getElementById('batchTimingsModal');
+      if (!modal) return;
+      modal.classList.add('opacity-0');
+      setTimeout(() => modal.classList.add('hidden'), 200);
+    };
+
+    window.saveBatchTimings = async function (source) {
+      const prefix = source === 'modal' ? 'modal' : 'settings';
+      const errEl = document.getElementById(`${prefix}-batch-timings-error`);
+      const nextTimings = {
+        morningStart: normalizeBatchTime(document.getElementById(`${prefix}-morning-start`)?.value, DEFAULT_BATCH_TIMINGS.morningStart),
+        morningEnd: normalizeBatchTime(document.getElementById(`${prefix}-morning-end`)?.value, DEFAULT_BATCH_TIMINGS.morningEnd),
+        eveningStart: normalizeBatchTime(document.getElementById(`${prefix}-evening-start`)?.value, DEFAULT_BATCH_TIMINGS.eveningStart),
+        eveningEnd: normalizeBatchTime(document.getElementById(`${prefix}-evening-end`)?.value, DEFAULT_BATCH_TIMINGS.eveningEnd)
+      };
+
+      const validationErr = validateBatchTimings(nextTimings);
+      if (validationErr) {
+        if (errEl) {
+          errEl.textContent = validationErr;
+          errEl.classList.remove('hidden');
+        }
+        showToast(validationErr, 'error');
+        return;
+      }
+
+      if (errEl) {
+        errEl.textContent = '';
+        errEl.classList.add('hidden');
+      }
+
+      const saveBtn = document.getElementById(`${prefix}-save-batch-timings-btn`);
+      if (saveBtn) saveBtn.disabled = true;
+
+      try {
+        if (isFirebaseLive && db) {
+          await setDoc(doc(db, "gymSettings", "profile"), {
+            batchTimings: nextTimings,
+            updatedAt: serverTimestamp()
+          }, { merge: true });
+        }
+        gymProfile = { ...gymProfile, batchTimings: nextTimings };
+        window.gymProfile = gymProfile;
+        try {
+          localStorage.setItem('gympro_settings', JSON.stringify(gymProfile));
+        } catch (e) { }
+        populateBatchTimingsInputs();
+        if (typeof updateTodayAttendanceTable === 'function') {
+          updateTodayAttendanceTable(allMembers);
+        }
+        if (source === 'modal') {
+          window.closeBatchTimingsModal();
+        }
+        showToast('Batch timings saved!', 'success');
+      } catch (err) {
+        console.error('Error saving batch timings:', err);
+        const msg = 'Failed to save batch timings: ' + err.message;
+        if (errEl) {
+          errEl.textContent = msg;
+          errEl.classList.remove('hidden');
+        }
+        showToast(msg, 'error');
+      } finally {
+        if (saveBtn) saveBtn.disabled = false;
+      }
+    };
+
     // ── Live Today's Attendance Table Logic ───────────────
     function updateTodayAttendanceTable(attendanceList) {
       const tbodyPresent = document.getElementById('today-attendance-body');
@@ -1807,10 +2192,71 @@
 
       if (typeof renderWeeklyChart === 'function') renderWeeklyChart();
 
+      const attQueryTrimmed = String(attendanceSearchQuery || '').trim();
+      const isAttSearching = attQueryTrimmed.length > 0;
+      const batchTimings = getBatchTimings();
+
+      // Precompute today's sessions per member (grouped: 1 row per member)
+      const memberSessionsMap = new Map();
+      let morningBatchCount = 0;
+      let eveningBatchCount = 0;
+      presentList.forEach(m => {
+        const key = m.id || m.memberId || m.name;
+        const sessions = getMemberSessionsForDate(m, todayStr, batchTimings);
+        memberSessionsMap.set(key, sessions);
+        if (sessions.some(s => s.session === 'morning')) morningBatchCount++;
+        if (sessions.some(s => s.session === 'evening')) eveningBatchCount++;
+      });
+      syncBatchFilterPillStyles(presentList.length, morningBatchCount, eveningBatchCount);
+
+      const batchFilteredPresent = presentList.filter(m => {
+        if (activeAttendanceBatchFilter === 'all') return true;
+        const key = m.id || m.memberId || m.name;
+        const sessions = memberSessionsMap.get(key) || [];
+        return sessions.some(s => s.session === activeAttendanceBatchFilter);
+      });
+
+      const filteredPresentList = isAttSearching
+        ? sortMembersBySearchRank(batchFilteredPresent.filter(m => matchesAttendanceSearch(m, attQueryTrimmed)), attQueryTrimmed)
+        : batchFilteredPresent;
+      const filteredNotYetList = isAttSearching
+        ? sortMembersBySearchRank(notYetList.filter(m => matchesAttendanceSearch(m, attQueryTrimmed)), attQueryTrimmed)
+        : notYetList;
+
+      if (isAttSearching && filteredNotYetList.length > 0) {
+        const notYetContent = document.getElementById('att-out-content');
+        const notYetChevron = document.getElementById('att-out-chevron');
+        if (notYetContent && notYetContent.classList.contains('hidden')) {
+          notYetContent.classList.remove('hidden');
+          if (notYetChevron) notYetChevron.style.transform = 'rotate(0deg)';
+        }
+      }
+
       // ── Render 'Present Today' Table ──
       if (tbodyPresent) {
-        if (presentList.length === 0) {
-          tbodyPresent.innerHTML = `
+        if (filteredPresentList.length === 0) {
+          const emptyBatchLabel = activeAttendanceBatchFilter === 'morning'
+            ? 'Morning'
+            : (activeAttendanceBatchFilter === 'evening' ? 'Evening' : '');
+          tbodyPresent.innerHTML = isAttSearching ? `
+            <tr>
+              <td colspan="4" class="py-10 text-center text-slate-400">
+                <div class="flex flex-col items-center justify-center gap-1.5">
+                  <p class="font-medium text-slate-700">No matching attendance records found</p>
+                  <p class="text-xs text-slate-500">Try a different member name or phone number</p>
+                </div>
+              </td>
+            </tr>
+          ` : (emptyBatchLabel ? `
+            <tr>
+              <td colspan="4" class="py-10 text-center text-slate-400">
+                <div class="flex flex-col items-center justify-center gap-1.5">
+                  <p class="font-medium text-slate-700">No ${emptyBatchLabel} batch check-ins yet today</p>
+                  <p class="text-xs text-slate-500">Try switching back to All to see everyone checked in today</p>
+                </div>
+              </td>
+            </tr>
+          ` : `
             <tr>
               <td colspan="4" class="py-10 text-center text-slate-400">
                 <div class="flex flex-col items-center justify-center gap-2">
@@ -1822,32 +2268,20 @@
                 </div>
               </td>
             </tr>
-          `;
+          `);
         } else {
-          tbodyPresent.innerHTML = presentList.map(m => {
+          tbodyPresent.innerHTML = filteredPresentList.map(m => {
             const name = m.name || 'Member';
             const initial = name ? name[0].toUpperCase() : 'M';
             const avatarColor = (typeof getAvatarColor === 'function') ? getAvatarColor(name) : '#FF6A1F';
             const docId = m.id || m.memberId || '';
             const safeDocId = String(docId).replace(/'/g, "\\'");
-
-            // Format in-time from Firebase serverTimestamp lastCheckInTimestamp
-            let inTime = '—';
-            if (m.lastCheckInTimestamp) {
-              try {
-                if (typeof m.lastCheckInTimestamp.toDate === 'function') {
-                  inTime = m.lastCheckInTimestamp.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                } else if (m.lastCheckInTimestamp.seconds) {
-                  inTime = new Date(m.lastCheckInTimestamp.seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                } else if (m.lastCheckInTimestamp instanceof Date) {
-                  inTime = m.lastCheckInTimestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                }
-              } catch (e) {
-                inTime = m.lastCheckInTime || '—';
-              }
-            } else if (m.lastCheckInTime) {
-              inTime = m.lastCheckInTime;
-            }
+            const memberKey = m.id || m.memberId || m.name;
+            const sessions = memberSessionsMap.get(memberKey) || getMemberSessionsForDate(m, todayStr, batchTimings);
+            const inTimePillsHtml = sessions.length > 0
+              ? `<div class="flex items-center flex-wrap gap-1.5">${sessions.map(s => buildSessionPillHtml(s, false)).join('')}</div>`
+              : `<span class="text-xs text-slate-400 font-mono">—</span>`;
+            const secondSessionBtnHtml = buildSecondSessionButtonHtml(safeDocId, sessions, false);
 
             const expDateStr = m.expiryDate || m.planExpiryDate || m.expiry;
             const days = daysLeft(expDateStr);
@@ -1855,14 +2289,20 @@
             const expiryPill = formatDaysLeftPill(expDateStr);
 
             const actionHtml = isExpired
-              ? `<button type="button" onclick="window.openMemberRenewDrawer('${safeDocId}')"
-                   class="btn-renew-pill inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 rounded-xl shadow-md shadow-blue-500/25 active:scale-95 transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0"
-                   title="Add Fees" style="color: #fff !important;">
-                   Add Fees
-                 </button>`
-              : `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/90 shadow-2xs">
-                   <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Present
-                 </span>`;
+              ? `<div class="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                   ${secondSessionBtnHtml}
+                   <button type="button" onclick="window.openMemberRenewDrawer('${safeDocId}')"
+                     class="btn-renew-pill inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 rounded-xl shadow-md shadow-blue-500/25 active:scale-95 transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0"
+                     title="Add Fees" style="color: #fff !important;">
+                     Add Fees
+                   </button>
+                 </div>`
+              : `<div class="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                   <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/90 shadow-2xs">
+                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Present
+                   </span>
+                   ${secondSessionBtnHtml}
+                 </div>`;
 
             return `
               <tr class="hover:bg-slate-50/80 transition-all duration-200 group">
@@ -1883,12 +2323,7 @@
 
                 <!-- In-Time -->
                 <td class="py-4 px-3 text-xs">
-                  <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100/80 border border-slate-200/90 font-mono text-xs text-slate-700 font-bold shadow-2xs">
-                    <svg class="w-3.5 h-3.5 text-orange-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                    </svg>
-                    ${inTime}
-                  </span>
+                  ${inTimePillsHtml}
                 </td>
 
                 <!-- Plan Expiry (Days left pill) -->
@@ -1896,7 +2331,7 @@
                   ${expiryPill}
                 </td>
 
-                <!-- Action (Renew button if expired) -->
+                <!-- Action -->
                 <td class="py-4 px-3 text-right">
                   ${actionHtml}
                 </td>
@@ -1908,8 +2343,21 @@
 
       // ── Render 'Present Today' Mobile Slim Roster ──
       if (mobilePresent) {
-        if (presentList.length === 0) {
-          mobilePresent.innerHTML = `
+        if (filteredPresentList.length === 0) {
+          const emptyBatchLabelMob = activeAttendanceBatchFilter === 'morning'
+            ? 'Morning'
+            : (activeAttendanceBatchFilter === 'evening' ? 'Evening' : '');
+          mobilePresent.innerHTML = isAttSearching ? `
+            <div class="py-8 px-4 text-center">
+              <p class="font-medium text-slate-700 text-sm">No matching attendance records found</p>
+              <p class="text-xs text-slate-500 mt-0.5">Try a different member name or phone number</p>
+            </div>
+          ` : (emptyBatchLabelMob ? `
+            <div class="py-8 px-4 text-center">
+              <p class="font-medium text-slate-700 text-sm">No ${emptyBatchLabelMob} batch check-ins yet today</p>
+              <p class="text-xs text-slate-500 mt-0.5">Try switching back to All to see everyone checked in today</p>
+            </div>
+          ` : `
             <div class="py-8 px-4 text-center">
               <div class="w-10 h-10 mx-auto rounded-xl bg-orange-50 border border-orange-200/60 flex items-center justify-center text-orange-500 mb-2">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
@@ -1917,9 +2365,9 @@
               <p class="font-medium text-slate-700 text-sm">No one has checked in yet today</p>
               <p class="text-xs text-slate-500 mt-0.5">Members appear here automatically when they scan the gym QR code or check in at the desk</p>
             </div>
-          `;
+          `);
         } else {
-          mobilePresent.innerHTML = presentList.map(m => {
+          mobilePresent.innerHTML = filteredPresentList.map(m => {
             const name = m.name || 'Member';
             const initial = name ? name[0].toUpperCase() : 'M';
             const avatarColor = (typeof getAvatarColor === 'function') ? getAvatarColor(name) : '#FF6A1F';
@@ -1927,24 +2375,10 @@
             const safeDocId = String(docId).replace(/'/g, "\\'");
             const safeName = String(name).replace(/'/g, "\\'");
             const safePhone = String(m.phone || '').replace(/'/g, "\\'");
-
-            // Format in-time
-            let inTime = '—';
-            if (m.lastCheckInTimestamp) {
-              try {
-                if (typeof m.lastCheckInTimestamp.toDate === 'function') {
-                  inTime = m.lastCheckInTimestamp.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                } else if (m.lastCheckInTimestamp.seconds) {
-                  inTime = new Date(m.lastCheckInTimestamp.seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                } else if (m.lastCheckInTimestamp instanceof Date) {
-                  inTime = m.lastCheckInTimestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                }
-              } catch (e) {
-                inTime = m.lastCheckInTime || '—';
-              }
-            } else if (m.lastCheckInTime) {
-              inTime = m.lastCheckInTime;
-            }
+            const memberKey = m.id || m.memberId || m.name;
+            const sessions = memberSessionsMap.get(memberKey) || getMemberSessionsForDate(m, todayStr, batchTimings);
+            const inTimePillsMobile = sessions.map(s => buildSessionPillHtml(s, true)).join('');
+            const secondSessionBtnMobile = buildSecondSessionButtonHtml(safeDocId, sessions, true);
 
             const expDateStr = m.expiryDate || m.planExpiryDate || m.expiry;
             const days = daysLeft(expDateStr);
@@ -1976,27 +2410,33 @@
             }
 
             const rightActionMobile = isExpiredOrUnpaid
-              ? `<div class="flex items-center gap-1.5 shrink-0">
-                   <button type="button"
-                     onclick="window.sendWhatsAppReminder('${safeName}', '${safePhone}', '${expDateFormatted}', ${dueAmount})"
-                     class="btn-emerald-whatsapp inline-flex items-center justify-center w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white shadow-md shadow-emerald-500/25 active:scale-95 transition-all duration-200 cursor-pointer"
-                     title="Send WhatsApp reminder to ${safeName}"
-                     style="color: #fff !important;">
-                     <svg class="w-4 h-4 fill-white" viewBox="0 0 24 24" style="fill: #fff !important;">
-                       <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z"/>
-                     </svg>
-                   </button>
-                   <button type="button"
-                     onclick="window.openMemberRenewDrawer('${safeDocId}')"
-                     class="btn-renew-pill inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 rounded-xl shadow-md shadow-blue-500/25 active:scale-95 transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0"
-                     title="Add Fees"
-                     style="color: #fff !important;">
-                     Add Fees
-                   </button>
+              ? `<div class="flex flex-col items-end gap-1 shrink-0">
+                   <div class="flex items-center gap-1.5">
+                     <button type="button"
+                       onclick="window.sendWhatsAppReminder('${safeName}', '${safePhone}', '${expDateFormatted}', ${dueAmount})"
+                       class="btn-emerald-whatsapp inline-flex items-center justify-center w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white shadow-md shadow-emerald-500/25 active:scale-95 transition-all duration-200 cursor-pointer"
+                       title="Send WhatsApp reminder to ${safeName}"
+                       style="color: #fff !important;">
+                       <svg class="w-4 h-4 fill-white" viewBox="0 0 24 24" style="fill: #fff !important;">
+                         <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z"/>
+                       </svg>
+                     </button>
+                     <button type="button"
+                       onclick="window.openMemberRenewDrawer('${safeDocId}')"
+                       class="btn-renew-pill inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 rounded-xl shadow-md shadow-blue-500/25 active:scale-95 transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0"
+                       title="Add Fees"
+                       style="color: #fff !important;">
+                       Add Fees
+                     </button>
+                   </div>
+                   ${secondSessionBtnMobile}
                  </div>`
-              : `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/90 shadow-2xs">
-                   <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Present
-                 </span>`;
+              : `<div class="flex flex-col items-end gap-1 shrink-0">
+                   <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/90 shadow-2xs">
+                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Present
+                   </span>
+                   ${secondSessionBtnMobile}
+                 </div>`;
 
             return `
               <div class="${rowHighlightClass}">
@@ -2008,9 +2448,7 @@
                   <div class="min-w-0 flex-1">
                     <p class="text-sm font-bold text-slate-900 truncate leading-tight">${name}</p>
                     <div class="flex items-center flex-wrap gap-1.5 mt-1">
-                      <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100/90 border border-slate-200/80 font-mono text-[11px] text-slate-700 font-bold shadow-2xs">
-                        ${inTime}
-                      </span>
+                      ${inTimePillsMobile}
                       ${expiryPillMobile}
                     </div>
                   </div>
@@ -2025,9 +2463,18 @@
 
       // ── Render 'Not Yet Today' Collapsible Table ──
       if (tbodyNotYet) {
-        if (notYetList.length === 0) {
+        if (filteredNotYetList.length === 0) {
           const noMembers = sourceList.length === 0 || totalActive === 0;
-          tbodyNotYet.innerHTML = `
+          tbodyNotYet.innerHTML = isAttSearching ? `
+            <tr>
+              <td colspan="4" class="py-8 text-center text-slate-400">
+                <div class="flex flex-col items-center justify-center gap-1">
+                  <p class="font-medium text-slate-700">No matching attendance records found</p>
+                  <p class="text-xs text-slate-500">Try a different member name or phone number</p>
+                </div>
+              </td>
+            </tr>
+          ` : `
             <tr>
               <td colspan="4" class="py-10 text-center text-slate-400">
                 <div class="flex flex-col items-center justify-center gap-2">
@@ -2041,7 +2488,7 @@
             </tr>
           `;
         } else {
-          tbodyNotYet.innerHTML = notYetList.map(m => {
+          tbodyNotYet.innerHTML = filteredNotYetList.map(m => {
             const name = m.name || 'Member';
             const initial = name ? name[0].toUpperCase() : 'M';
             const avatarColor = (typeof getAvatarColor === 'function') ? getAvatarColor(name) : '#2F6BFF';
@@ -2112,9 +2559,14 @@
 
       // ── Render 'Not Yet Today' Mobile Slim Roster ──
       if (mobileNotYet) {
-        if (notYetList.length === 0) {
+        if (filteredNotYetList.length === 0) {
           const noMembers = sourceList.length === 0 || totalActive === 0;
-          mobileNotYet.innerHTML = `
+          mobileNotYet.innerHTML = isAttSearching ? `
+            <div class="py-8 px-4 text-center">
+              <p class="font-medium text-slate-700 text-sm">No matching attendance records found</p>
+              <p class="text-xs text-slate-500 mt-0.5">Try a different member name or phone number</p>
+            </div>
+          ` : `
             <div class="py-8 px-4 text-center">
               <div class="w-10 h-10 mx-auto rounded-xl ${noMembers ? 'bg-slate-100 border border-slate-200 text-slate-500' : 'bg-emerald-50 border border-emerald-200/60 text-emerald-600'} flex items-center justify-center mb-2">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${noMembers ? 'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z' : 'M5 13l4 4L19 7'}"/></svg>
@@ -2124,7 +2576,7 @@
             </div>
           `;
         } else {
-          mobileNotYet.innerHTML = notYetList.map(m => {
+          mobileNotYet.innerHTML = filteredNotYetList.map(m => {
             const name = m.name || 'Member';
             const initial = name ? name[0].toUpperCase() : 'M';
             const avatarColor = (typeof getAvatarColor === 'function') ? getAvatarColor(name) : '#2F6BFF';
@@ -2258,10 +2710,11 @@
       return whatsappUrl;
     };
 
-    window.markMemberPresent = async function (docId) {
+    window.markMemberPresent = async function (docId, requestedSession) {
       if (!docId) return;
-      const today = new Date().toISOString().split('T')[0];
-      const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const nowObj = new Date();
+      const today = nowObj.toISOString().split('T')[0];
+      const nowTime = nowObj.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
       const member = (allMembers || []).find(m => m.id === docId || m.memberId === docId);
       if (!member) {
@@ -2269,14 +2722,28 @@
         return;
       }
 
+      const targetSession = (requestedSession === 'morning' || requestedSession === 'evening')
+        ? requestedSession
+        : detectBatchSession(nowObj);
+      const sessionLabel = targetSession === 'evening' ? 'Evening' : 'Morning';
+
+      const existingSessions = getMemberSessionsForDate(member, today);
+      if (existingSessions.some(s => s.session === targetSession)) {
+        showToast(`${member.name} is already checked in for ${sessionLabel} batch.`, 'info');
+        return;
+      }
+
+      const sessionToken = `${today}|${targetSession}|${nowTime}`;
+
       try {
         if (isFirebaseLive && db) {
           const docRef = doc(db, 'members', member.id);
           await updateDoc(docRef, {
-            attendanceHistory: arrayUnion(today),
+            attendanceHistory: arrayUnion(today, sessionToken),
             lastCheckIn: today,
             lastCheckInTime: nowTime,
-            lastCheckInTimestamp: serverTimestamp()
+            lastCheckInTimestamp: serverTimestamp(),
+            session: targetSession
           });
         }
       } catch (err) {
@@ -2289,12 +2756,16 @@
       if (!member.attendanceHistory.includes(today)) {
         member.attendanceHistory.push(today);
       }
+      if (!member.attendanceHistory.includes(sessionToken)) {
+        member.attendanceHistory.push(sessionToken);
+      }
       member.lastCheckIn = today;
       member.lastCheckInTime = nowTime;
-      member.lastCheckInTimestamp = new Date();
+      member.lastCheckInTimestamp = nowObj;
+      member.session = targetSession;
 
       updateDashboardMembers([...allMembers]);
-      showToast(`${member.name} marked present for today!`, 'success');
+      showToast(`${member.name} marked present for ${sessionLabel} batch!`, 'success');
     };
 
     window.toggleNotYetSection = function () {
@@ -2751,7 +3222,11 @@
           memberId.includes(membersTabSearchQuery);
       });
 
-      renderMembersDirectoryRows(filtered);
+      const rankedFiltered = membersTabSearchQuery
+        ? sortMembersBySearchRank(filtered, membersTabSearchQuery)
+        : filtered;
+
+      renderMembersDirectoryRows(rankedFiltered);
     }
 
     function renderMembersDirectoryRows(list) {
@@ -2998,8 +3473,50 @@
     window.updateDashboardTransactions = updateDashboardTransactions;
 
     // ── Plans & Packages Management Logic ─────────────────
+    function isPersonalTrainingPlanName(nameStr) {
+      const name = String(nameStr || '').trim().toLowerCase();
+      return name.includes('personal training') || /\bpt\b/.test(name);
+    }
+
+    function getPlanCategoryRank(plan) {
+      const cat = String(plan?.category || '').trim().toLowerCase();
+      if (!cat) {
+        return isPersonalTrainingPlanName(plan?.name) ? 1 : 0;
+      }
+      if (cat.includes('personal training') || cat.includes('training') || /\bpt\b/.test(cat)) {
+        return 1;
+      }
+      if (cat.includes('membership')) {
+        return 0;
+      }
+      return isPersonalTrainingPlanName(plan?.name) ? 1 : 2;
+    }
+
+    function getPlanSortDurationValue(plan) {
+      const days = safeFinite(plan?.durationDays, 0);
+      if (days > 0) return days;
+      const months = safeFinite(plan?.durationMonths, 0);
+      if (months > 0) return months * 30;
+      return 0;
+    }
+
+    function comparePlans(a, b) {
+      const rankDiff = getPlanCategoryRank(a) - getPlanCategoryRank(b);
+      if (rankDiff !== 0) return rankDiff;
+      const durDiff = getPlanSortDurationValue(a) - getPlanSortDurationValue(b);
+      if (durDiff !== 0) return durDiff;
+      const priceDiff = safeFinite(a?.price, 0) - safeFinite(b?.price, 0);
+      if (priceDiff !== 0) return priceDiff;
+      return String(a?.name || '').localeCompare(String(b?.name || ''));
+    }
+
+    function sortPlansList(plansList) {
+      return [...(Array.isArray(plansList) ? plansList : [])].sort(comparePlans);
+    }
+    window.sortPlansList = sortPlansList;
+
     function updatePlansState(plansList) {
-      allPlans = Array.isArray(plansList) ? [...plansList] : [];
+      allPlans = sortPlansList(plansList);
       window.allPlans = allPlans;
       try {
         localStorage.setItem('gympro_plans', JSON.stringify(allPlans));
@@ -3033,7 +3550,7 @@
       if (!container) return;
 
       const filter = window.activePlanFilter || 'all';
-      const list = (plansList || []).filter(p => {
+      const list = sortPlansList(plansList).filter(p => {
         const isActive = (p.status === 'active' || p.isActive === true) && p.status !== 'inactive';
         if (filter === 'active') return isActive;
         if (filter === 'inactive') return !isActive;
@@ -3195,7 +3712,7 @@
     };
 
     function syncPlanDropdowns(plansList) {
-      const activePlans = (plansList || []).filter(p => (p.status === 'active' || p.isActive === true) && p.status !== 'inactive');
+      const activePlans = sortPlansList(plansList).filter(p => (p.status === 'active' || p.isActive === true) && p.status !== 'inactive');
 
       // 1. Sync Renew Plan Select in Payment History Drawer (#ph-renew-plan-select)
       const renewSelect = document.getElementById('ph-renew-plan-select');
@@ -3419,7 +3936,7 @@
             status,
             isActive
           });
-          allPlans.sort((a, b) => (a.durationMonths - b.durationMonths) || (a.price - b.price));
+          allPlans.sort(comparePlans);
           updatePlansState(allPlans);
           showToast(`Plan "${name}" created successfully!`, 'success');
         }
@@ -3588,11 +4105,15 @@
         const loadedPlans = [];
         snapshot.forEach(docSnap => {
           const d = docSnap.data();
+          const planName = d.name || 'Untitled Plan';
+          const rawCategory = String(d.category || '').trim();
+          const resolvedCategory = rawCategory || (isPersonalTrainingPlanName(planName) ? 'Personal Training' : 'Membership');
           loadedPlans.push({
             id: docSnap.id,
-            name: d.name || 'Untitled Plan',
-            category: d.category || 'Membership',
+            name: planName,
+            category: resolvedCategory,
             durationMonths: Number(d.durationMonths) || 1,
+            durationDays: Number(d.durationDays) || 0,
             price: Number(d.price) || 0,
             status: d.status === 'inactive' || d.isActive === false ? 'inactive' : 'active',
             isActive: d.status !== 'inactive' && d.isActive !== false,
@@ -3600,7 +4121,7 @@
           });
         });
 
-        loadedPlans.sort((a, b) => (a.durationMonths - b.durationMonths) || (a.price - b.price));
+        loadedPlans.sort(comparePlans);
         updatePlansState(loadedPlans);
       }, (err) => {
         console.error("Firestore plans error:", err);
@@ -4545,6 +5066,16 @@
       if (typeof profileData.dailyReportsEnabled === 'boolean') {
         gymProfile.dailyReportsEnabled = profileData.dailyReportsEnabled;
       }
+      if (profileData.batchTimings && typeof profileData.batchTimings === 'object') {
+        gymProfile.batchTimings = {
+          morningStart: normalizeBatchTime(profileData.batchTimings.morningStart, DEFAULT_BATCH_TIMINGS.morningStart),
+          morningEnd: normalizeBatchTime(profileData.batchTimings.morningEnd, DEFAULT_BATCH_TIMINGS.morningEnd),
+          eveningStart: normalizeBatchTime(profileData.batchTimings.eveningStart, DEFAULT_BATCH_TIMINGS.eveningStart),
+          eveningEnd: normalizeBatchTime(profileData.batchTimings.eveningEnd, DEFAULT_BATCH_TIMINGS.eveningEnd)
+        };
+      } else if (!gymProfile.batchTimings) {
+        gymProfile.batchTimings = { ...DEFAULT_BATCH_TIMINGS };
+      }
       window.gymProfile = gymProfile;
       if (gymProfile.ownerWhatsAppNumber) {
         window.GYM_OWNER_PHONE = gymProfile.ownerWhatsAppNumber;
@@ -4556,7 +5087,11 @@
         localStorage.setItem('gympro_settings', JSON.stringify(gymProfile));
       } catch (e) { }
       populateSettingsFormInputs();
+      populateBatchTimingsInputs();
       syncSidebarProfile(gymProfile);
+      if (typeof updateTodayAttendanceTable === 'function' && Array.isArray(allMembers) && allMembers.length > 0) {
+        updateTodayAttendanceTable(allMembers);
+      }
     }
     window.updateGymProfileState = updateGymProfileState;
 
@@ -5027,35 +5562,58 @@
       if (!tbody) return;
 
       // Get all rendered rows in the table
-      const rows = tbody.querySelectorAll('tr');
+      const rows = Array.from(tbody.querySelectorAll('tr')).filter(
+        row => row.id !== 'search-no-results-row' && !row.querySelector('td[colspan]')
+      );
       let visibleCount = 0;
 
-      rows.forEach(row => {
-        // Skip empty state row
-        if (row.id === 'search-no-results-row' || row.querySelector('td[colspan]')) {
-          return;
+      // Record original row order once so clearing search restores default sorting
+      rows.forEach((row, idx) => {
+        if (!row.hasAttribute('data-orig-idx')) {
+          row.setAttribute('data-orig-idx', String(idx));
         }
+      });
 
-        // Read Name and Phone Number from row elements or data attributes
+      const matchedEntries = [];
+
+      rows.forEach(row => {
+        // Read Name, Phone Number, and Member ID from row elements or data attributes
         const nameEl = row.querySelector('.member-name') || row.cells[0];
         const phoneEl = row.querySelector('.member-phone') || row.cells[4];
 
         const name = (row.getAttribute('data-name') || nameEl?.textContent || '').toLowerCase().trim();
         const phone = (row.getAttribute('data-phone') || phoneEl?.textContent || '').toLowerCase().trim();
+        const memberId = (row.getAttribute('data-member-id') || row.getAttribute('data-id') || '').toLowerCase().trim();
         const phoneDigits = phone.replace(/\D/g, '');
 
-        // Check if input value matches the member's Name or Phone Number (case-insensitive)
+        // Check if input value matches the member's Name, Phone Number, or Member ID (case-insensitive)
         const matchesName = name.includes(term);
         const matchesPhone = phone.includes(term) || (queryDigits.length > 0 && phoneDigits.includes(queryDigits));
+        const matchesId = Boolean(memberId && memberId.includes(term));
 
         // Hiding rows that don't match and showing rows that do
-        if (term === '' || matchesName || matchesPhone) {
+        if (term === '' || matchesName || matchesPhone || matchesId) {
           row.style.display = '';
           visibleCount++;
+          matchedEntries.push({
+            row,
+            name,
+            rank: term ? getSearchRank({ name, phone, memberId }, term) : Number(row.getAttribute('data-orig-idx') || 0),
+            origIdx: Number(row.getAttribute('data-orig-idx') || 0)
+          });
         } else {
           row.style.display = 'none';
         }
       });
+
+      // Reorder rows by relevance when searching, or restore original order when cleared
+      if (term !== '') {
+        matchedEntries.sort((a, b) => (a.rank - b.rank) || a.name.localeCompare(b.name));
+        matchedEntries.forEach(e => tbody.appendChild(e.row));
+      } else {
+        matchedEntries.sort((a, b) => a.origIdx - b.origIdx);
+        matchedEntries.forEach(e => tbody.appendChild(e.row));
+      }
 
       // Handle "No matching members found" row if all are hidden
       let noResultsRow = document.getElementById('search-no-results-row');
@@ -5086,24 +5644,48 @@
       // ── Also filter Mobile Slim List ─────────────────────
       const mobileList = document.getElementById('expiry-mobile-list');
       if (mobileList) {
-        const slimRows = mobileList.querySelectorAll('.expiry-slim-row');
+        const slimRows = Array.from(mobileList.querySelectorAll('.expiry-slim-row'));
         let mobileVisible = 0;
+
+        slimRows.forEach((row, idx) => {
+          if (!row.hasAttribute('data-orig-idx')) {
+            row.setAttribute('data-orig-idx', String(idx));
+          }
+        });
+
+        const matchedMobile = [];
 
         slimRows.forEach(row => {
           const name = (row.getAttribute('data-name') || '').toLowerCase().trim();
           const phone = (row.getAttribute('data-phone') || '').toLowerCase().trim();
+          const memberId = (row.getAttribute('data-member-id') || row.getAttribute('data-id') || '').toLowerCase().trim();
           const phoneDigits = phone.replace(/\D/g, '');
 
           const matchesName = name.includes(term);
           const matchesPhone = phone.includes(term) || (queryDigits.length > 0 && phoneDigits.includes(queryDigits));
+          const matchesId = Boolean(memberId && memberId.includes(term));
 
-          if (term === '' || matchesName || matchesPhone) {
+          if (term === '' || matchesName || matchesPhone || matchesId) {
             row.style.display = '';
             mobileVisible++;
+            matchedMobile.push({
+              row,
+              name,
+              rank: term ? getSearchRank({ name, phone, memberId }, term) : Number(row.getAttribute('data-orig-idx') || 0),
+              origIdx: Number(row.getAttribute('data-orig-idx') || 0)
+            });
           } else {
             row.style.display = 'none';
           }
         });
+
+        if (term !== '') {
+          matchedMobile.sort((a, b) => (a.rank - b.rank) || a.name.localeCompare(b.name));
+          matchedMobile.forEach(e => mobileList.appendChild(e.row));
+        } else {
+          matchedMobile.sort((a, b) => a.origIdx - b.origIdx);
+          matchedMobile.forEach(e => mobileList.appendChild(e.row));
+        }
 
         // Show/hide mobile no-results message
         let mobileNoResults = document.getElementById('mobile-search-no-results');
@@ -5147,13 +5729,22 @@
       });
     }
 
+    function setAttendanceSearchMode(isSearching) {
+      const attendanceView = document.getElementById('attendance-view');
+      if (attendanceView) {
+        attendanceView.classList.toggle('is-searching', Boolean(isSearching));
+      }
+    }
+
     // Add input event listener to the search field in the top header
     const topSearchInput = document.getElementById('member-search-input');
     if (topSearchInput) {
       topSearchInput.addEventListener('input', function (e) {
         const val = e.target.value;
         const membersView = document.getElementById('members-view');
+        const attendanceView = document.getElementById('attendance-view');
         const isMembersActive = membersView && !membersView.classList.contains('hidden');
+        const isAttendanceActive = attendanceView && !attendanceView.classList.contains('hidden');
 
         if (isMembersActive) {
           const membersSearchInput = document.getElementById('members-tab-search');
@@ -5161,21 +5752,23 @@
             membersSearchInput.value = val;
           }
           filterMembersDirectory(val);
-        } else {
-          if (val.length > 0 && typeof window.switchView === 'function') {
-            const attendanceView = document.getElementById('attendance-view');
-            if (attendanceView && !attendanceView.classList.contains('hidden')) {
-              window.switchView('dashboard', false, true);
-            }
+        } else if (isAttendanceActive) {
+          attendanceSearchQuery = val;
+          setAttendanceSearchMode(val.trim().length > 0);
+          if (typeof updateTodayAttendanceTable === 'function') {
+            updateTodayAttendanceTable(allMembers);
           }
+        } else {
           filterTableRows(val);
           setSearchMode(val.length > 0);
         }
 
-        // Sync with quick table search bar if present
-        const tableInput = document.getElementById('table-search-input');
-        if (tableInput && tableInput.value !== val) {
-          tableInput.value = val;
+        // Sync with quick table search bar when on Dashboard
+        if (!isMembersActive && !isAttendanceActive) {
+          const tableInput = document.getElementById('table-search-input');
+          if (tableInput && tableInput.value !== val) {
+            tableInput.value = val;
+          }
         }
       });
     }
@@ -5208,6 +5801,8 @@
     window.clearSearch = function () {
       searchQuery = '';
       membersTabSearchQuery = '';
+      attendanceSearchQuery = '';
+      setAttendanceSearchMode(false);
 
       const topSearch = document.getElementById('member-search-input');
       if (topSearch) topSearch.value = '';
@@ -5238,6 +5833,9 @@
       }
       if (typeof filterMembersDirectory === 'function') {
         filterMembersDirectory('');
+      }
+      if (typeof updateTodayAttendanceTable === 'function') {
+        updateTodayAttendanceTable(allMembers);
       }
       if (typeof window.resetPaymentsSearch === 'function') {
         window.resetPaymentsSearch();
@@ -5822,6 +6420,7 @@
       if (renewSelectEl) {
         renewSelectEl.value = normalizeDrawerPlanValue(member.plan || member.planName || '1 Month');
       }
+      resetDrawerRenewDateControls(member);
       window.updateDrawerRenewPreview(true);
 
       // Use stored paymentHistory if available; otherwise generate dynamic fallback from current/expired plan
@@ -6062,6 +6661,174 @@
       return defaultAmount;
     }
 
+    function isoDiffDays(laterIso, earlierIso) {
+      if (!isValidIsoYmd(laterIso) || !isValidIsoYmd(earlierIso)) return null;
+      const [y1, m1, d1] = laterIso.split('-').map(Number);
+      const [y2, m2, d2] = earlierIso.split('-').map(Number);
+      return Math.round((Date.UTC(y1, m1 - 1, d1) - Date.UTC(y2, m2 - 1, d2)) / 86400000);
+    }
+
+    function toValidIsoDate(val) {
+      if (!val) return '';
+      if (typeof val === 'string') {
+        const trimmed = val.trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+      }
+      const raw = (typeof val === 'object' && val !== null && !(val instanceof Date) && typeof val.toDate !== 'function' && !val.seconds)
+        ? (val.date || val.timestamp || val.checkInDate || val.createdAt || '')
+        : val;
+      if (!raw) return '';
+      const d = parseHistoryTimestamp(raw);
+      return d && d.getTime() > 0 ? formatIsoYmd(d) : '';
+    }
+
+    function getDrawerMemberLastActivityIso(member, oldExpiryIso) {
+      const candidates = [];
+      if (isValidIsoYmd(oldExpiryIso)) candidates.push(oldExpiryIso);
+
+      const checkInIso = toValidIsoDate(member?.lastCheckIn);
+      if (checkInIso) candidates.push(checkInIso);
+
+      const checkInTsIso = toValidIsoDate(member?.lastCheckInTimestamp);
+      if (checkInTsIso) candidates.push(checkInTsIso);
+
+      if (Array.isArray(member?.attendanceHistory)) {
+        for (const entry of member.attendanceHistory) {
+          const histIso = toValidIsoDate(entry);
+          if (histIso) candidates.push(histIso);
+        }
+      }
+
+      if (candidates.length === 0) return '';
+      return candidates.reduce((latest, cur) => (cur > latest ? cur : latest), candidates[0]);
+    }
+
+    function getDrawerMemberExpiryContext(member) {
+      const todayIso = formatIsoYmd(new Date());
+      const rawExpiry = (member?.expiryDate && member?.planExpiryDate && member.expiryDate !== member.planExpiryDate)
+        ? member.expiryDate
+        : (member?.expiryDate || member?.planExpiryDate || member?.expiry || '');
+      const parsedExpiry = rawExpiry ? parseHistoryTimestamp(rawExpiry) : new Date(0);
+      const oldExpiryIso = parsedExpiry.getTime() > 0 ? formatIsoYmd(parsedExpiry) : '';
+      const isExpired = Boolean(oldExpiryIso && oldExpiryIso < todayIso);
+      const lastActivityIso = getDrawerMemberLastActivityIso(member, oldExpiryIso);
+      const daysAway = lastActivityIso ? isoDiffDays(todayIso, lastActivityIso) : null;
+      const isLongAbsent = Boolean(isExpired && daysAway !== null && daysAway >= 60);
+      const defaultStartMode = (isExpired && isLongAbsent) ? 'today' : 'expiry';
+      return { todayIso, oldExpiryIso, isExpired, lastActivityIso, daysAway, isLongAbsent, defaultStartMode };
+    }
+
+    function syncDrawerRejoinToggleButtons(activeMode) {
+      const btnToday = document.getElementById('ph-renew-mode-today');
+      const btnExpiry = document.getElementById('ph-renew-mode-expiry');
+      const activeCls = 'px-2 py-1.5 text-[11px] font-bold rounded-md bg-white text-blue-600 shadow-sm transition-all cursor-pointer truncate';
+      const inactiveCls = 'px-2 py-1.5 text-[11px] font-semibold rounded-md text-gray-500 hover:text-gray-800 transition-all cursor-pointer truncate';
+      if (btnToday) btnToday.className = activeMode === 'today' ? activeCls : inactiveCls;
+      if (btnExpiry) btnExpiry.className = activeMode === 'expiry' ? activeCls : inactiveCls;
+    }
+
+    function isValidIsoYmd(val) {
+      return typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val.trim());
+    }
+
+    function resetDrawerRenewDateControls(member) {
+      const toggleWrap = document.getElementById('ph-renew-rejoin-toggle');
+      const startEl = document.getElementById('ph-renew-start-input');
+      const endEl = document.getElementById('ph-renew-end-input');
+      const selectEl = document.getElementById('ph-renew-plan-select');
+      const { todayIso, oldExpiryIso, isExpired, defaultStartMode } = getDrawerMemberExpiryContext(member);
+
+      if (toggleWrap) {
+        toggleWrap.classList.toggle('hidden', !isExpired);
+      }
+
+      // Expired members away 60+ days default to Start Today (Rejoin); otherwise default to From Last Expiry
+      const useToday = isExpired && defaultStartMode === 'today';
+      const defaultStart = useToday ? todayIso : (oldExpiryIso || todayIso);
+      const activePlan = normalizeDrawerPlanValue(selectEl?.value || member?.plan || '1 Month');
+      const months = getPlanDurationMonths(activePlan);
+      const defaultEnd = shiftIsoMonths(defaultStart, months) || defaultStart;
+
+      window._drawerRenewStartMode = useToday ? 'today' : 'expiry';
+      syncDrawerRejoinToggleButtons(window._drawerRenewStartMode);
+
+      if (startEl) {
+        startEl.value = defaultStart;
+      }
+      if (endEl) {
+        delete endEl.dataset.manualOverride;
+        endEl.value = defaultEnd;
+      }
+    }
+
+    window.setDrawerRenewStartMode = function (mode) {
+      const member = (allMembers || []).find(m =>
+        m.id === window.currentPaymentHistoryMemberId || m.memberId === window.currentPaymentHistoryMemberId
+      );
+      const startEl = document.getElementById('ph-renew-start-input');
+      const endEl = document.getElementById('ph-renew-end-input');
+      const selectEl = document.getElementById('ph-renew-plan-select');
+      const { todayIso, oldExpiryIso } = getDrawerMemberExpiryContext(member);
+
+      const normalizedMode = (mode === 'expiry' && oldExpiryIso) ? 'expiry' : 'today';
+      window._drawerRenewStartMode = normalizedMode;
+      syncDrawerRejoinToggleButtons(normalizedMode);
+
+      const nextStart = normalizedMode === 'expiry' ? oldExpiryIso : todayIso;
+      const activePlan = normalizeDrawerPlanValue(selectEl?.value || member?.plan || '1 Month');
+      const months = getPlanDurationMonths(activePlan);
+      const nextEnd = shiftIsoMonths(nextStart, months) || nextStart;
+
+      if (startEl) startEl.value = nextStart;
+      if (endEl) {
+        delete endEl.dataset.manualOverride;
+        endEl.value = nextEnd;
+      }
+      window.updateDrawerRenewPreview(false, { keepEndDate: true });
+    };
+
+    window.onDrawerRenewStartDateChange = function () {
+      const member = (allMembers || []).find(m =>
+        m.id === window.currentPaymentHistoryMemberId || m.memberId === window.currentPaymentHistoryMemberId
+      );
+      const startEl = document.getElementById('ph-renew-start-input');
+      const endEl = document.getElementById('ph-renew-end-input');
+      const selectEl = document.getElementById('ph-renew-plan-select');
+      const { todayIso, oldExpiryIso, isExpired } = getDrawerMemberExpiryContext(member);
+
+      const rawStart = startEl ? startEl.value.trim() : '';
+      if (isValidIsoYmd(rawStart)) {
+        const activePlan = normalizeDrawerPlanValue(selectEl?.value || member?.plan || '1 Month');
+        const months = getPlanDurationMonths(activePlan);
+        const nextEnd = shiftIsoMonths(rawStart, months) || rawStart;
+        if (endEl) {
+          delete endEl.dataset.manualOverride;
+          endEl.value = nextEnd;
+        }
+        if (isExpired) {
+          if (rawStart === todayIso) {
+            window._drawerRenewStartMode = 'today';
+            syncDrawerRejoinToggleButtons('today');
+          } else if (oldExpiryIso && rawStart === oldExpiryIso) {
+            window._drawerRenewStartMode = 'expiry';
+            syncDrawerRejoinToggleButtons('expiry');
+          } else {
+            window._drawerRenewStartMode = 'custom';
+            syncDrawerRejoinToggleButtons('custom');
+          }
+        }
+      }
+      window.updateDrawerRenewPreview(false, { keepEndDate: true });
+    };
+
+    window.onDrawerRenewEndDateChange = function () {
+      const endEl = document.getElementById('ph-renew-end-input');
+      if (endEl) {
+        endEl.dataset.manualOverride = 'true';
+      }
+      window.updateDrawerRenewPreview(false, { keepEndDate: true });
+    };
+
     function computeDrawerRenewalDetails(member, selectedPlan, customAmount) {
       const plan = normalizeDrawerPlanValue(selectedPlan || member?.plan || '1 Month');
       const months = getPlanDurationMonths(plan);
@@ -6070,28 +6837,32 @@
         ? customAmount
         : readDrawerRenewAmount(defaultAmount);
 
-      const todayIso = formatIsoYmd(new Date());
-      const rawExpiry = (member?.expiryDate && member?.planExpiryDate && member.expiryDate !== member.planExpiryDate)
-        ? member.expiryDate
-        : (member?.expiryDate || member?.planExpiryDate || member?.expiry || '');
-      const parsedExpiry = rawExpiry ? parseHistoryTimestamp(rawExpiry) : new Date(0);
-      const oldExpiryIso = parsedExpiry.getTime() > 0 ? formatIsoYmd(parsedExpiry) : '';
+      const { todayIso, oldExpiryIso, isExpired, defaultStartMode } = getDrawerMemberExpiryContext(member);
+      const startEl = document.getElementById('ph-renew-start-input');
+      const endEl = document.getElementById('ph-renew-end-input');
 
-      // Automatically calculate validFrom from the member's current expiryDate (fallback to today only if missing)
-      const validFrom = oldExpiryIso || todayIso;
-      const validTo = shiftIsoMonths(validFrom, months) || validFrom;
+      const inputStart = startEl ? String(startEl.value || '').trim() : '';
+      const inputEnd = endEl ? String(endEl.value || '').trim() : '';
 
-      return { plan, months, amount, defaultAmount, todayIso, oldExpiryIso, validFrom, validTo };
+      const fallbackStart = (isExpired && defaultStartMode === 'today') ? todayIso : (oldExpiryIso || todayIso);
+      const validFrom = isValidIsoYmd(inputStart) ? inputStart : fallbackStart;
+      const validTo = isValidIsoYmd(inputEnd) ? inputEnd : (shiftIsoMonths(validFrom, months) || validFrom);
+
+      return { plan, months, amount, defaultAmount, todayIso, oldExpiryIso, isExpired, validFrom, validTo };
     }
 
     window.onDrawerRenewPlanChange = function () {
-      window.updateDrawerRenewPreview(true);
+      const endEl = document.getElementById('ph-renew-end-input');
+      if (endEl) delete endEl.dataset.manualOverride;
+      window.updateDrawerRenewPreview(true, { recalcEndDate: true });
     };
 
-    window.updateDrawerRenewPreview = function (syncAmount) {
+    window.updateDrawerRenewPreview = function (syncAmount, opts) {
       const hintEl = document.getElementById('ph-renew-preview-hint');
       const selectEl = document.getElementById('ph-renew-plan-select');
       const amountEl = document.getElementById('ph-renew-amount-input');
+      const startEl = document.getElementById('ph-renew-start-input');
+      const endEl = document.getElementById('ph-renew-end-input');
 
       const member = (allMembers || []).find(m =>
         m.id === window.currentPaymentHistoryMemberId || m.memberId === window.currentPaymentHistoryMemberId
@@ -6107,6 +6878,16 @@
         } else if (syncAmount === false) {
           amountEl.dataset.manualOverride = 'true';
         }
+      }
+
+      if (member && opts && opts.recalcEndDate) {
+        const { todayIso, oldExpiryIso, isExpired, defaultStartMode } = getDrawerMemberExpiryContext(member);
+        const rawStart = startEl ? String(startEl.value || '').trim() : '';
+        const baseStart = isValidIsoYmd(rawStart) ? rawStart : ((isExpired && defaultStartMode === 'today') ? todayIso : (oldExpiryIso || todayIso));
+        const months = getPlanDurationMonths(activePlan);
+        const nextEnd = shiftIsoMonths(baseStart, months) || baseStart;
+        if (startEl && !isValidIsoYmd(rawStart)) startEl.value = baseStart;
+        if (endEl) endEl.value = nextEnd;
       }
 
       if (!hintEl) return;
@@ -6156,6 +6937,9 @@
         if (selectEl && member) {
           selectEl.value = normalizeDrawerPlanValue(member.plan || member.planName || '1 Month');
         }
+        if (member) {
+          resetDrawerRenewDateControls(member);
+        }
         window.updateDrawerRenewPreview(true);
         miniForm.classList.remove('hidden');
         focusDrawerRenewAmountInput();
@@ -6184,6 +6968,11 @@
       const confirmBtn = document.getElementById('ph-renew-confirm-btn');
       const selectedPlan = selectEl?.value || member.plan || '1 Month';
       const details = computeDrawerRenewalDetails(member, selectedPlan);
+
+      if (details.validFrom && details.validTo && details.validTo < details.validFrom) {
+        showToast("Cycle End date cannot be before Cycle Start date", "error");
+        return;
+      }
 
       if (confirmBtn) {
         confirmBtn.disabled = true;
@@ -6391,6 +7180,9 @@
       // 0. Automatically clear search inputs and reset search filters on view navigation
       if (!preserveSearch && typeof window.clearSearch === 'function') {
         window.clearSearch();
+      }
+      if (targetView !== 'attendance') {
+        setAttendanceSearchMode(false);
       }
 
       const dashboardView = document.getElementById('dashboard-view');

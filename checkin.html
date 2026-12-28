@@ -333,7 +333,7 @@
             <svg class="w-3.5 h-3.5 text-sky-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
-            ALREADY CHECKED IN TODAY
+            <span id="already-active-badge-text">ALREADY CHECKED IN TODAY</span>
           </span>
         </div>
 
@@ -359,7 +359,7 @@
         <!-- Details Card -->
         <div class="bg-slate-50/80 rounded-2xl border border-slate-200/80 p-4 text-left space-y-3">
           <div class="flex items-center justify-between text-xs">
-            <span class="text-slate-500 font-medium">First Check-in Today</span>
+            <span id="already-active-time-label" class="text-slate-500 font-medium">Check-in Time</span>
             <span id="already-active-time" class="font-mono font-bold text-sky-700 bg-sky-50 px-2.5 py-1 rounded-lg border border-sky-200">
               00:00 AM
             </span>
@@ -623,6 +623,84 @@
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
+    // ── Batch Timings (loaded from gymSettings/profile) ──
+    const DEFAULT_BATCH_TIMINGS = {
+      morningStart: '05:00',
+      morningEnd: '12:00',
+      eveningStart: '14:00',
+      eveningEnd: '22:00'
+    };
+    let gymBatchTimings = { ...DEFAULT_BATCH_TIMINGS };
+
+    function normalizeBatchTime(val, fallback) {
+      const s = String(val || '').trim();
+      return /^\d{2}:\d{2}$/.test(s) ? s : fallback;
+    }
+
+    function timeStrToMinutes(timeStr) {
+      if (!timeStr) return null;
+      const s = String(timeStr).trim();
+      const m24 = s.match(/^(\d{1,2}):(\d{2})$/);
+      if (m24) {
+        const h = parseInt(m24[1], 10);
+        const m = parseInt(m24[2], 10);
+        if (h >= 0 && h < 24 && m >= 0 && m < 60) return h * 60 + m;
+      }
+      const m12 = s.match(/^(\d{1,2}):(\d{2})\s*(am|pm)$/i);
+      if (m12) {
+        let h = parseInt(m12[1], 10);
+        const m = parseInt(m12[2], 10);
+        const mer = m12[3].toLowerCase();
+        if (mer === 'pm' && h < 12) h += 12;
+        if (mer === 'am' && h === 12) h = 0;
+        if (h >= 0 && h < 24 && m >= 0 && m < 60) return h * 60 + m;
+      }
+      return null;
+    }
+
+    function detectBatchSession(timeOrDate) {
+      const cutoffMins = timeStrToMinutes(gymBatchTimings.eveningStart) ?? (14 * 60);
+      let mins = null;
+      if (timeOrDate instanceof Date && !Number.isNaN(timeOrDate.getTime())) {
+        mins = timeOrDate.getHours() * 60 + timeOrDate.getMinutes();
+      } else if (typeof timeOrDate === 'object' && timeOrDate !== null) {
+        if (typeof timeOrDate.toDate === 'function') {
+          const d = timeOrDate.toDate();
+          if (d && !Number.isNaN(d.getTime())) mins = d.getHours() * 60 + d.getMinutes();
+        } else if (timeOrDate.seconds) {
+          const d = new Date(timeOrDate.seconds * 1000);
+          if (!Number.isNaN(d.getTime())) mins = d.getHours() * 60 + d.getMinutes();
+        }
+      } else if (typeof timeOrDate === 'string') {
+        mins = timeStrToMinutes(timeOrDate);
+      }
+      if (mins === null) {
+        const now = new Date();
+        mins = now.getHours() * 60 + now.getMinutes();
+      }
+      return mins < cutoffMins ? 'morning' : 'evening';
+    }
+
+    function getMemberSessionsForDate(member, dateStr) {
+      const hist = Array.isArray(member?.attendanceHistory) ? member.attendanceHistory : [];
+      const sessions = new Map();
+      for (const entry of hist) {
+        if (typeof entry !== 'string' || !entry.startsWith(dateStr + '|')) continue;
+        const parts = entry.split('|');
+        const session = String(parts[1] || '').toLowerCase() === 'evening' ? 'evening' : 'morning';
+        const time = String(parts.slice(2).join('|') || '').trim() || '—';
+        if (!sessions.has(session)) sessions.set(session, { session, time });
+      }
+      if (sessions.size === 0 && (hist.includes(dateStr) || member?.lastCheckIn === dateStr)) {
+        const legacyTime = member?.lastCheckInTime || '—';
+        const inferred = (member?.session === 'evening' || member?.session === 'morning')
+          ? member.session
+          : detectBatchSession(member?.lastCheckInTimestamp || member?.lastCheckInTime || legacyTime);
+        sessions.set(inferred, { session: inferred, time: legacyTime });
+      }
+      return Array.from(sessions.values());
+    }
+
     // ── 1. Fetch Dynamic Gym Profile (gymSettings/profile) ──
     async function fetchGymProfile() {
       // Set today's date in header
@@ -651,6 +729,15 @@
           const logoContainer = document.getElementById('gym-header-logo');
           if (logoContainer && imageSrc) {
             logoContainer.innerHTML = `<img src="${imageSrc}" alt="${gymName}" class="w-full h-full object-cover rounded-2xl" />`;
+          }
+
+          if (profile.batchTimings && typeof profile.batchTimings === 'object') {
+            gymBatchTimings = {
+              morningStart: normalizeBatchTime(profile.batchTimings.morningStart, DEFAULT_BATCH_TIMINGS.morningStart),
+              morningEnd: normalizeBatchTime(profile.batchTimings.morningEnd, DEFAULT_BATCH_TIMINGS.morningEnd),
+              eveningStart: normalizeBatchTime(profile.batchTimings.eveningStart, DEFAULT_BATCH_TIMINGS.eveningStart),
+              eveningEnd: normalizeBatchTime(profile.batchTimings.eveningEnd, DEFAULT_BATCH_TIMINGS.eveningEnd)
+            };
           }
         }
       } catch (err) {
@@ -747,9 +834,14 @@
         localStorage.setItem('gymCheckinPhone', cleanPhone);
       }
 
-      // Evaluate attendance and expiry
+      // Evaluate attendance and expiry (1 check-in allowed per batch: morning / evening)
       const hist = Array.isArray(member.attendanceHistory) ? [...member.attendanceHistory] : [];
-      const alreadyCheckedIn = hist.includes(todayStr) || member.lastCheckIn === todayStr;
+      const currentSession = detectBatchSession(new Date());
+      const currentSessionLabel = currentSession === 'evening' ? 'Evening' : 'Morning';
+      const todaySessions = getMemberSessionsForDate(member, todayStr);
+      const existingSessionEntry = todaySessions.find(s => s.session === currentSession) || null;
+      const alreadyCheckedIn = Boolean(existingSessionEntry);
+      const sessionToken = `${todayStr}|${currentSession}|${currentTime}`;
 
       const expiryRaw = member.expiryDate || member.planExpiryDate || member.expiry || '';
       const daysLeft = calculateDaysLeft(expiryRaw);
@@ -764,23 +856,24 @@
           try {
             const memberDocRef = doc(db, 'members', member.id);
             await updateDoc(memberDocRef, {
-              attendanceHistory: arrayUnion(todayStr),
+              attendanceHistory: arrayUnion(todayStr, sessionToken),
               lastCheckIn: todayStr,
               lastCheckInTime: currentTime,
               lastCheckInTimestamp: serverTimestamp()
             });
-            hist.push(todayStr);
+            if (!hist.includes(todayStr)) hist.push(todayStr);
+            hist.push(sessionToken);
           } catch (err) {
             console.error("Firestore attendance write error (expired):", err);
           }
         }
 
-        // Calculate Unpaid Visit Count since expiry
+        // Calculate Unpaid Visit Count since expiry (unique dates only)
         const normalizedExpiryIso = formatIsoDate(expiryRaw);
-        const uniqueHistoryDates = [...new Set(hist.filter(Boolean))];
+        const uniqueHistoryDates = [...new Set(hist.filter(Boolean).map(d => String(d).slice(0, 10)))];
         let unpaidVisitCount = 0;
         if (normalizedExpiryIso) {
-          unpaidVisitCount = uniqueHistoryDates.filter(d => String(d).slice(0, 10) > normalizedExpiryIso).length;
+          unpaidVisitCount = uniqueHistoryDates.filter(d => d > normalizedExpiryIso).length;
         }
         if (unpaidVisitCount < 1) unpaidVisitCount = 1;
 
@@ -800,7 +893,7 @@
         const pillEl = document.getElementById('expired-unpaid-pill');
         if (pillEl) {
           pillEl.textContent = alreadyCheckedIn
-            ? `Unpaid Visit #${unpaidVisitCount} since expiry (Already logged today)`
+            ? `Unpaid Visit #${unpaidVisitCount} since expiry (Already checked in for ${currentSessionLabel} batch)`
             : `Unpaid Visit #${unpaidVisitCount} since expiry`;
         }
 
@@ -812,18 +905,26 @@
       }
 
       // ────────────────────────────────────────────────────────
-      // CASE B: ACTIVE MEMBER — ALREADY CHECKED IN TODAY
+      // CASE B: ACTIVE MEMBER — ALREADY CHECKED IN FOR THIS BATCH
       // ────────────────────────────────────────────────────────
       if (alreadyCheckedIn) {
+        const badgeTextEl = document.getElementById('already-active-badge-text');
+        if (badgeTextEl) {
+          badgeTextEl.textContent = `ALREADY CHECKED IN FOR ${currentSessionLabel.toUpperCase()} BATCH`;
+        }
+
         const nameEl = document.getElementById('already-active-name');
         if (nameEl) nameEl.textContent = member.name || 'Member';
 
         const planEl = document.getElementById('already-active-plan');
         if (planEl) planEl.textContent = member.plan || 'Standard Plan';
 
+        const timeLabelEl = document.getElementById('already-active-time-label');
+        if (timeLabelEl) timeLabelEl.textContent = `${currentSessionLabel} Batch Check-in`;
+
         const timeEl = document.getElementById('already-active-time');
         if (timeEl) {
-          timeEl.textContent = member.lastCheckInTime || currentTime;
+          timeEl.textContent = existingSessionEntry?.time || member.lastCheckInTime || currentTime;
         }
 
         const pillEl = document.getElementById('already-active-expiry-pill');
@@ -843,12 +944,12 @@
       }
 
       // ────────────────────────────────────────────────────────
-      // CASE A: ACTIVE MEMBER — FIRST CHECK-IN TODAY
+      // CASE A: ACTIVE MEMBER — CHECK-IN FOR CURRENT BATCH
       // ────────────────────────────────────────────────────────
       try {
         const memberDocRef = doc(db, 'members', member.id);
         await updateDoc(memberDocRef, {
-          attendanceHistory: arrayUnion(todayStr),
+          attendanceHistory: arrayUnion(todayStr, sessionToken),
           lastCheckIn: todayStr,
           lastCheckInTime: currentTime,
           lastCheckInTimestamp: serverTimestamp()

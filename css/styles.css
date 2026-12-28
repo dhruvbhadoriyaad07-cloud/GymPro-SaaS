@@ -3161,3 +3161,97 @@
         gap: 8px;
       }
     }
+
+    /* ---------- 9. Attendance Search Slide-Up Focus Mode ---------- */
+    #attendance-view.is-searching > :not(#attendance-section):not(#att-out) {
+      display: none !important;
+    }
+
+    #attendance-view.is-searching > #attendance-section {
+      margin-top: 0 !important;
+    }
+
+    #attendance-view.is-searching > #attendance-section,
+    #attendance-view.is-searching > #att-out {
+      animation: attendanceSearchSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    @keyframes attendanceSearchSlideUp {
+      from {
+        opacity: 0.72;
+        transform: translateY(12px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* ---------- 10. Attendance Batch Filter Pills & Timings Controls ---------- */
+    #attendance-view #att-batch-filter-all.is-active {
+      background: #2563eb !important;
+      border-color: #2563eb !important;
+      color: #ffffff !important;
+    }
+
+    #attendance-view #att-batch-filter-all.is-active * {
+      color: #ffffff !important;
+    }
+
+    #attendance-view #att-batch-filter-morning.is-active {
+      background: #f59e0b !important;
+      border-color: #f59e0b !important;
+      color: #ffffff !important;
+    }
+
+    #attendance-view #att-batch-filter-morning.is-active * {
+      color: #ffffff !important;
+    }
+
+    #attendance-view #att-batch-filter-evening.is-active {
+      background: #0ea5e9 !important;
+      border-color: #0ea5e9 !important;
+      color: #ffffff !important;
+    }
+
+    #attendance-view #att-batch-filter-evening.is-active * {
+      color: #ffffff !important;
+    }
+
+    .att-session-pill-morning {
+      background-color: #fffbeb !important;
+      border-color: #fde68a !important;
+      color: #92400e !important;
+    }
+
+    .att-session-pill-evening {
+      background-color: #e0f2fe !important;
+      border-color: #7dd3fc !important;
+      color: #0369a1 !important;
+    }
+
+    .att-btn-second-evening {
+      background-color: #e0f2fe !important;
+      border-color: #7dd3fc !important;
+      color: #0369a1 !important;
+    }
+
+    .att-btn-second-evening:hover {
+      background-color: #bae6fd !important;
+    }
+
+    #settings-save-batch-timings-btn,
+    #modal-save-batch-timings-btn {
+      background: #2563eb !important;
+      background-image: none !important;
+      color: #ffffff !important;
+      border: 1px solid #2563eb !important;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25) !important;
+    }
+
+    #settings-save-batch-timings-btn:hover,
+    #modal-save-batch-timings-btn:hover {
+      background: #1d4ed8 !important;
+      border-color: #1d4ed8 !important;
+    }
