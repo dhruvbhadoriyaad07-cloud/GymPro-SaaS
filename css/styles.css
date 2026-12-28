@@ -3255,3 +3255,729 @@
       background: #1d4ed8 !important;
       border-color: #1d4ed8 !important;
     }
+
+    /* ---------- 11. Attendance Date Picker & Calendar Drawer ---------- */
+    #att-hero-status-pill.is-history {
+      background-color: #eff6ff !important;
+      border-color: #bfdbfe !important;
+      color: #1d4ed8 !important;
+      box-shadow: none !important;
+    }
+
+    #att-hero-status-pill.is-history #att-hero-status-text {
+      color: #1d4ed8 !important;
+    }
+
+    #att-date-input {
+      color-scheme: light !important;
+      width: 132px;
+      min-width: 120px;
+    }
+
+    /* Slide-over Backdrop & Drawer (self-contained — no uncompiled Tailwind deps) */
+    #attendanceHistoryBackdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      z-index: 40;
+      transition: opacity 0.28s ease;
+    }
+
+    #attendanceHistoryBackdrop.opacity-0 {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #attendanceHistoryBackdrop.opacity-100 {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    #attendanceHistoryBackdrop.hidden,
+    #attendanceHistoryDrawer.hidden {
+      display: none !important;
+    }
+
+    #attendanceHistoryDrawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      height: 100vh;
+      height: 100dvh;
+      width: 100%;
+      max-width: 440px;
+      background: #ffffff;
+      color: #0f172a;
+      box-shadow: -12px 0 36px rgba(15, 23, 42, 0.18);
+      z-index: 50;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+      box-sizing: border-box;
+    }
+
+    #attendanceHistoryDrawer.translate-x-full {
+      transform: translateX(100%);
+    }
+
+    #attendanceHistoryDrawer.translate-x-0 {
+      transform: translateX(0);
+    }
+
+    .ah-drawer-header {
+      padding: 16px 20px;
+      border-bottom: 1px solid #f1f5f9;
+      background: #ffffff;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .ah-drawer-header-main {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .ah-drawer-avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 9999px;
+      color: #ffffff;
+      background: #2563eb;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      font-weight: 800;
+      flex-shrink: 0;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+    }
+
+    .ah-drawer-title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .ah-drawer-name {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 800;
+      color: #0f172a;
+      line-height: 1.25;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 240px;
+    }
+
+    .ah-drawer-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 4px;
+      font-size: 12px;
+      font-weight: 500;
+      color: #64748b;
+    }
+
+    .ah-drawer-member-id {
+      color: #2563eb;
+      font-weight: 700;
+    }
+
+    .ah-badge-active {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2px 10px;
+      border-radius: 9999px;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      background: #dcfce7;
+      color: #15803d;
+    }
+
+    .ah-badge-expired {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2px 10px;
+      border-radius: 9999px;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      background: #fee2e2;
+      color: #b91c1c;
+    }
+
+    .ah-close-icon-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      border: 0;
+      background: transparent;
+      color: #64748b;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .ah-close-icon-btn:hover {
+      background: #f1f5f9;
+      color: #0f172a;
+    }
+
+    .ah-drawer-body {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      padding: 16px 20px;
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Month Switcher */
+    .ah-month-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 6px;
+      flex-shrink: 0;
+    }
+
+    .ah-month-btn {
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      font-size: 12px;
+      font-weight: 700;
+      color: #334155;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .ah-month-btn:hover:not(:disabled) {
+      background: #f1f5f9;
+      color: #0f172a;
+    }
+
+    .ah-month-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .ah-month-label {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 800;
+      color: #0f172a;
+      text-align: center;
+      flex: 1 1 auto;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* 4-Column Summary Stat Grid (Crisp High Contrast) */
+    .ah-summary-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .ah-stat-card {
+      border-radius: 12px;
+      padding: 10px 4px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      min-width: 0;
+    }
+
+    .ah-stat-num {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 900;
+      line-height: 1.1;
+    }
+
+    .ah-stat-lbl {
+      margin: 0;
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+
+    .ah-stat-days {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+    }
+
+    .ah-stat-days .ah-stat-num {
+      color: #0f172a;
+    }
+
+    .ah-stat-days .ah-stat-lbl {
+      color: #475569;
+    }
+
+    .ah-stat-morning {
+      background: #fef3c7;
+      border: 1px solid #fde68a;
+    }
+
+    .ah-stat-morning .ah-stat-num {
+      color: #b45309;
+    }
+
+    .ah-stat-morning .ah-stat-lbl {
+      color: #92400e;
+    }
+
+    .ah-stat-evening {
+      background: #e0f2fe;
+      border: 1px solid #bae6fd;
+    }
+
+    .ah-stat-evening .ah-stat-num {
+      color: #0369a1;
+    }
+
+    .ah-stat-evening .ah-stat-lbl {
+      color: #075985;
+    }
+
+    .ah-stat-total {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+    }
+
+    .ah-stat-total .ah-stat-num {
+      color: #1d4ed8;
+    }
+
+    .ah-stat-total .ah-stat-lbl {
+      color: #1e40af;
+    }
+
+    /* 7-Column Interactive Calendar Card */
+    .ah-calendar-card {
+      border: 1px solid #e2e8f0;
+      border-radius: 16px;
+      background: #ffffff;
+      padding: 12px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      flex-shrink: 0;
+    }
+
+    .ah-weekdays-row {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 6px;
+      text-align: center;
+      margin-bottom: 8px;
+    }
+
+    .ah-weekdays-row span {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #64748b;
+    }
+
+    #ah-calendar-grid,
+    .ah-calendar-grid {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .ah-cal-spacer {
+      height: 40px;
+    }
+
+    .ah-cal-cell {
+      height: 40px;
+      min-width: 0;
+      width: 100%;
+      border-radius: 9px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      padding: 0;
+      margin: 0;
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1;
+      border: 1px solid transparent;
+      transition: transform 0.12s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+    }
+
+    .ah-cal-empty {
+      background: #f8fafc;
+      border-color: #f1f5f9;
+      color: #64748b;
+    }
+
+    .ah-cal-future {
+      background: transparent;
+      color: #cbd5e1;
+      border-color: #f1f5f9;
+    }
+
+    .ah-cal-morning {
+      background: #fef3c7;
+      border-color: #fcd34d;
+      color: #92400e;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .ah-cal-evening {
+      background: #e0f2fe;
+      border-color: #7dd3fc;
+      color: #0369a1;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .ah-cal-both {
+      background: linear-gradient(135deg, #fef3c7 0%, #fef3c7 48%, #e0f2fe 52%, #e0f2fe 100%);
+      border-color: #7dd3fc;
+      color: #0f172a;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .ah-cal-today {
+      box-shadow: inset 0 0 0 2px #2563eb;
+    }
+
+    .ah-cal-selected {
+      box-shadow: 0 0 0 2px #2563eb, 0 3px 10px rgba(37, 99, 235, 0.25) !important;
+      transform: scale(1.05);
+      z-index: 1;
+    }
+
+    .ah-cal-dots {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      height: 6px;
+    }
+
+    .ah-dot-morning {
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      background-color: #d97706;
+      display: inline-block;
+    }
+
+    .ah-dot-evening {
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      background-color: #0284c7;
+      display: inline-block;
+    }
+
+    .ah-legend-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid #f1f5f9;
+      font-size: 11px;
+      font-weight: 600;
+      color: #64748b;
+    }
+
+    .ah-legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    /* Selected Day Check-In Log */
+    .ah-selected-day-log {
+      border-radius: 12px;
+      border: 1px solid #bfdbfe;
+      background: #eff6ff;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .ah-selected-day-log.hidden {
+      display: none !important;
+    }
+
+    .ah-day-log-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid #bfdbfe;
+    }
+
+    .ah-day-log-date {
+      font-size: 12px;
+      font-weight: 800;
+      color: #1e3a8a;
+    }
+
+    .ah-day-log-count {
+      font-size: 11px;
+      font-weight: 700;
+      color: #1d4ed8;
+    }
+
+    .ah-day-log-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+    }
+
+    .ah-day-log-time {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    /* Batch Pills (explicit colors — zero dependency on uncompiled sky utilities) */
+    .ah-batch-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 9px;
+      border-radius: 9999px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+      border: 1px solid transparent;
+    }
+
+    .ah-batch-morning {
+      background: #fef3c7;
+      border-color: #fcd34d;
+      color: #92400e;
+    }
+
+    .ah-batch-evening {
+      background: #e0f2fe;
+      border-color: #7dd3fc;
+      color: #0369a1;
+    }
+
+    /* Monthly Chronological Visit Log */
+    .ah-visits-section {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .ah-visits-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .ah-visits-title {
+      margin: 0;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: #64748b;
+    }
+
+    .ah-visits-count {
+      font-size: 11px;
+      font-weight: 700;
+      color: #475569;
+    }
+
+    .ah-visits-list {
+      border-radius: 12px;
+      border: 1px solid #e2e8f0;
+      background: #ffffff;
+      overflow: hidden;
+    }
+
+    .ah-visit-row {
+      width: 100%;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #ffffff;
+      border: 0;
+      border-bottom: 1px solid #f1f5f9;
+      cursor: pointer;
+      text-align: left;
+      transition: background-color 0.12s ease;
+    }
+
+    .ah-visit-row:last-child {
+      border-bottom: 0;
+    }
+
+    .ah-visit-row:hover {
+      background: #f8fafc;
+    }
+
+    .ah-visit-date {
+      font-size: 12px;
+      font-weight: 700;
+      color: #0f172a;
+      white-space: nowrap;
+    }
+
+    .ah-visit-time {
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-weight: 700;
+      color: #334155;
+      white-space: nowrap;
+    }
+
+    .ah-visits-empty {
+      padding: 20px 16px;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 600;
+      color: #94a3b8;
+    }
+
+    /* Sticky Compact Footer */
+    .ah-drawer-footer {
+      padding: 12px 20px;
+      border-top: 1px solid #f1f5f9;
+      background: #f8fafc;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .ah-footer-note {
+      margin: 0;
+      font-size: 11px;
+      font-weight: 500;
+      color: #64748b;
+    }
+
+    .ah-footer-close-btn {
+      padding: 7px 14px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #334155;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background-color 0.15s ease;
+    }
+
+    .ah-footer-close-btn:hover {
+      background: #f1f5f9;
+    }
+
+    .att-history-icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      background-color: #f8fafc;
+      border: 1px solid #e2e8f0;
+      color: #475569;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .att-history-icon-btn:hover {
+      background-color: #eff6ff;
+      border-color: #bfdbfe;
+      color: #2563eb;
+    }
+
+    @media (max-width: 640px) {
+      #att-date-picker-bar {
+        flex: 1 1 auto;
+        justify-content: space-between;
+      }
+
+      #att-date-input {
+        flex: 1 1 auto;
+        width: auto;
+        min-width: 112px;
+      }
+
+      .ah-drawer-header,
+      .ah-drawer-body,
+      .ah-drawer-footer {
+        padding-left: 16px;
+        padding-right: 16px;
+      }
+
+      .ah-summary-grid {
+        gap: 6px;
+      }
+
+      .ah-stat-num {
+        font-size: 16px;
+      }
+
+      .ah-cal-cell,
+      .ah-cal-spacer {
+        height: 38px;
+      }
+    }

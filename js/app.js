@@ -75,6 +75,11 @@
     window.DEFAULT_BATCH_TIMINGS = DEFAULT_BATCH_TIMINGS;
     let selectedPhotoFile = null;
     let activeAttendanceBatchFilter = 'all'; // 'all' | 'morning' | 'evening'
+    let selectedAttendanceDate = ''; // '' means today (live mode)
+    let _ahDrawerMemberId = null;
+    let _ahDrawerYear = null;
+    let _ahDrawerMonth = null; // 0..11
+    let _ahSelectedDayIso = '';
 
     // ── Shared Number & Date Safety Helpers ──────────────
     function safeFinite(val, fallback = 0) {
@@ -1676,10 +1681,10 @@
         history.push(m.lastCheckIn);
       }
 
-      // Filter out today and future dates (require strict YYYY-MM-DD)
+      // Filter out today and future dates (supports both "YYYY-MM-DD" and "YYYY-MM-DD|session|time")
       const pastDates = history
-        .filter(d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.trim()) && d.trim() < todayStr && d.trim() !== isoToday)
-        .map(d => d.trim())
+        .map(d => (typeof d === 'string' ? d.split('|')[0].trim() : ''))
+        .filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && d < todayStr && d !== isoToday)
         .sort()
         .reverse();
       if (pastDates.length === 0) {
@@ -1911,11 +1916,16 @@
 
       // 2. Backward compatibility: legacy record with only date string / lastCheckIn
       if (sessionsByKey.size === 0 && (hist.includes(dateStr) || m?.lastCheckIn === dateStr)) {
-        const legacyTime = formatMemberInTime(m);
-        const inferredSession = m?.session === 'evening' || m?.session === 'morning'
-          ? m.session
-          : detectBatchSession(m?.lastCheckInTimestamp || m?.lastCheckInTime || legacyTime, timings);
-        sessionsByKey.set(inferredSession, { session: inferredSession, time: legacyTime, isLegacy: true });
+        if (m?.lastCheckIn === dateStr) {
+          const legacyTime = formatMemberInTime(m);
+          const inferredSession = m?.session === 'evening' || m?.session === 'morning'
+            ? m.session
+            : detectBatchSession(m?.lastCheckInTimestamp || m?.lastCheckInTime || legacyTime, timings);
+          sessionsByKey.set(inferredSession, { session: inferredSession, time: legacyTime, isLegacy: true, timeUnknown: legacyTime === '—' });
+        } else {
+          // Older plain-date entry where lastCheckIn has moved to a newer date: don't reuse another day's time
+          sessionsByKey.set('morning', { session: 'morning', time: '—', isLegacy: true, timeUnknown: true });
+        }
       }
 
       const ordered = [];
@@ -1925,16 +1935,60 @@
     }
     window.getMemberSessionsForDate = getMemberSessionsForDate;
 
+    function getAttendanceTodayIso() {
+      return new Date().toISOString().split('T')[0];
+    }
+
+    function shiftIsoDays(isoStr, deltaDays) {
+      if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return getAttendanceTodayIso();
+      const [y, m, d] = isoStr.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d + Number(deltaDays || 0)));
+      return dt.toISOString().split('T')[0];
+    }
+
+    function formatAttendanceDateLabel(isoStr) {
+      if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return '';
+      const [y, m, d] = isoStr.split('-').map(Number);
+      const dt = new Date(y, m - 1, d, 12, 0, 0);
+      return dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    }
+
+    function formatAttendanceShortDateLabel(isoStr) {
+      if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return '';
+      const [y, m, d] = isoStr.split('-').map(Number);
+      const dt = new Date(y, m - 1, d, 12, 0, 0);
+      return dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+    }
+
+    function getMemberAttendanceDatesSet(m) {
+      const set = new Set();
+      const hist = Array.isArray(m?.attendanceHistory) ? m.attendanceHistory : [];
+      for (const entry of hist) {
+        if (typeof entry !== 'string') continue;
+        const datePart = entry.split('|')[0].trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(datePart)) set.add(datePart);
+      }
+      const lastCi = String(m?.lastCheckIn || '').trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(lastCi)) set.add(lastCi);
+      return set;
+    }
+
+    function buildAttendanceHistoryIconBtnHtml(safeDocId, safeName) {
+      const escapedName = String(safeName || 'member').replace(/"/g, '&quot;');
+      return `<button type="button" onclick="window.openAttendanceHistoryDrawer('${safeDocId}')" class="att-history-icon-btn" title="Attendance calendar for ${escapedName}" aria-label="View attendance history for ${escapedName}"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg></button>`;
+    }
+
     function buildSessionPillHtml(entry, compact) {
       const isEvening = entry.session === 'evening';
       const icon = isEvening ? '🌙' : '☀️';
+      const displayTime = entry.timeUnknown ? 'Recorded' : entry.time;
       const sizeCls = compact
         ? 'px-2 py-0.5 text-[11px]'
         : 'px-2.5 py-1 text-xs';
       const colorCls = isEvening
         ? 'att-session-pill-evening bg-sky-100 text-sky-700 border-sky-300'
         : 'att-session-pill-morning bg-amber-50 text-amber-800 border-amber-200/90';
-      return `<span class="inline-flex items-center gap-1 ${sizeCls} rounded-full border font-mono font-bold shadow-2xs whitespace-nowrap ${colorCls}"><span>${icon}</span><span>${entry.time}</span></span>`;
+      return `<span class="inline-flex items-center gap-1 ${sizeCls} rounded-full border font-mono font-bold shadow-2xs whitespace-nowrap ${colorCls}"><span>${icon}</span><span>${displayTime}</span></span>`;
     }
 
     function buildSecondSessionButtonHtml(safeDocId, sessions, compact) {
@@ -2085,6 +2139,9 @@
         if (typeof updateTodayAttendanceTable === 'function') {
           updateTodayAttendanceTable(allMembers);
         }
+        if (_ahDrawerMemberId && typeof renderAttendanceHistoryDrawer === 'function') {
+          renderAttendanceHistoryDrawer();
+        }
         if (source === 'modal') {
           window.closeBatchTimingsModal();
         }
@@ -2102,7 +2159,116 @@
       }
     };
 
-    // ── Live Today's Attendance Table Logic ───────────────
+    // ── Date-Wise Attendance History Controls ─────────────
+    function syncAttendanceDatePickerUI(activeDateStr, todayStr) {
+      const isViewingToday = activeDateStr === todayStr;
+      const dateInput = document.getElementById('att-date-input');
+      const nextBtn = document.getElementById('att-date-next-btn');
+      const todayBtn = document.getElementById('att-date-today-btn');
+      const qrBtn = document.getElementById('att-hero-qr-btn');
+      const heroTitle = document.getElementById('att-hero-title');
+      const heroPill = document.getElementById('att-hero-status-pill');
+      const heroDot = document.getElementById('att-hero-status-dot');
+      const heroStatusText = document.getElementById('att-hero-status-text');
+      const heroSub = document.getElementById('today-attendance-subtitle');
+      const kpiPresentLabel = document.getElementById('att-kpi-present-label');
+      const kpiFooterLabel = document.getElementById('att-kpi-footer-label');
+      const kpiLiveDot = document.getElementById('att-kpi-live-dot');
+      const kpiLivePill = document.getElementById('att-kpi-live-pill');
+      const kpiNotYetLabel = document.getElementById('att-kpi-not-yet-label');
+      const kpiNotYetSub = document.getElementById('att-kpi-not-yet-sub');
+      const kpiPrevDayLabel = document.getElementById('att-kpi-prevday-label');
+      const kpiPrevDaySub = document.getElementById('att-kpi-prevday-sub');
+      const presentTitle = document.getElementById('att-present-section-title');
+      const presentSub = document.getElementById('att-present-section-sub');
+      const outTitle = document.getElementById('att-out-title');
+      const outSub = document.getElementById('att-out-sub');
+
+      const labelFull = formatAttendanceDateLabel(activeDateStr);
+      const labelShort = formatAttendanceShortDateLabel(activeDateStr);
+
+      if (dateInput) {
+        dateInput.max = todayStr;
+        if (dateInput.value !== activeDateStr) dateInput.value = activeDateStr;
+      }
+      if (nextBtn) nextBtn.disabled = isViewingToday;
+      if (todayBtn) todayBtn.classList.toggle('hidden', isViewingToday);
+      if (qrBtn) qrBtn.classList.toggle('hidden', !isViewingToday);
+
+      if (heroTitle) heroTitle.textContent = isViewingToday ? "Today's Attendance" : 'Attendance History';
+      if (heroPill) heroPill.classList.toggle('is-history', !isViewingToday);
+      if (heroDot) heroDot.classList.toggle('hidden', !isViewingToday);
+      if (heroStatusText) heroStatusText.textContent = isViewingToday ? 'Live' : 'History';
+      if (heroSub) {
+        heroSub.textContent = isViewingToday
+          ? 'Members check in using the gym QR code or desk'
+          : `Viewing saved attendance for ${labelFull}`;
+      }
+
+      if (kpiPresentLabel) kpiPresentLabel.textContent = isViewingToday ? 'PRESENT TODAY' : `PRESENT · ${labelShort.toUpperCase()}`;
+      if (kpiFooterLabel) kpiFooterLabel.textContent = isViewingToday ? 'Checked in today' : `Recorded on ${labelFull}`;
+      if (kpiLiveDot) kpiLiveDot.classList.toggle('hidden', !isViewingToday);
+      if (kpiLivePill) kpiLivePill.textContent = isViewingToday ? 'LIVE' : 'HISTORY';
+
+      if (kpiNotYetLabel) kpiNotYetLabel.textContent = isViewingToday ? 'Not Yet Today' : 'Absent That Day';
+      if (kpiNotYetSub) {
+        kpiNotYetSub.innerHTML = isViewingToday
+          ? '<span class="sm:hidden">Pending</span><span class="hidden sm:inline">Yet to come today</span>'
+          : '<span class="sm:hidden">Absent</span><span class="hidden sm:inline">No check-in logged</span>';
+      }
+
+      if (kpiPrevDayLabel) kpiPrevDayLabel.textContent = isViewingToday ? 'Yesterday' : 'Previous Day';
+      if (kpiPrevDaySub) {
+        kpiPrevDaySub.innerHTML = isViewingToday
+          ? '<span class="sm:hidden">Today</span><span class="hidden sm:inline">Compared to today</span>'
+          : `<span class="sm:hidden">vs ${labelShort}</span><span class="hidden sm:inline">Compared to ${labelShort}</span>`;
+      }
+
+      if (presentTitle) presentTitle.textContent = isViewingToday ? 'Present Today' : `Present on ${labelFull}`;
+      if (presentSub) {
+        presentSub.textContent = isViewingToday
+          ? 'Members who checked in today'
+          : `Members who checked in on ${labelFull}`;
+      }
+      if (outTitle) outTitle.textContent = isViewingToday ? 'Not Yet Today' : `Not Present on ${labelFull}`;
+      if (outSub) {
+        outSub.textContent = isViewingToday
+          ? "Active members who haven't come in today"
+          : `Active members without a check-in on ${labelFull}`;
+      }
+    }
+
+    window.onAttendanceDateChange = function (dateVal) {
+      const todayStr = getAttendanceTodayIso();
+      const cleaned = String(dateVal || '').trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(cleaned) || cleaned >= todayStr) {
+        selectedAttendanceDate = '';
+      } else {
+        selectedAttendanceDate = cleaned;
+      }
+      if (typeof updateTodayAttendanceTable === 'function') {
+        updateTodayAttendanceTable(allMembers);
+      }
+    };
+
+    window.shiftAttendanceDate = function (delta) {
+      const todayStr = getAttendanceTodayIso();
+      const current = selectedAttendanceDate || todayStr;
+      const target = shiftIsoDays(current, delta);
+      selectedAttendanceDate = target >= todayStr ? '' : target;
+      if (typeof updateTodayAttendanceTable === 'function') {
+        updateTodayAttendanceTable(allMembers);
+      }
+    };
+
+    window.resetAttendanceDateToToday = function () {
+      selectedAttendanceDate = '';
+      if (typeof updateTodayAttendanceTable === 'function') {
+        updateTodayAttendanceTable(allMembers);
+      }
+    };
+
+    // ── Live Today's Attendance & History Table Logic ─────
     function updateTodayAttendanceTable(attendanceList) {
       const tbodyPresent = document.getElementById('today-attendance-body');
       const tbodyNotYet = document.getElementById('not-yet-attendance-body');
@@ -2118,7 +2284,16 @@
       });
       if (dateEl) dateEl.textContent = todayFormatted;
 
-      const todayStr = today.toISOString().split('T')[0];
+      const todayStr = getAttendanceTodayIso();
+      if (selectedAttendanceDate && selectedAttendanceDate >= todayStr) {
+        selectedAttendanceDate = '';
+      }
+      const activeDateStr = selectedAttendanceDate || todayStr;
+      const isViewingToday = activeDateStr === todayStr;
+      const activeDateLabel = formatAttendanceDateLabel(activeDateStr);
+      const prevDateStr = shiftIsoDays(activeDateStr, -1);
+
+      syncAttendanceDatePickerUI(activeDateStr, todayStr);
 
       // Resolve effective members list
       let sourceList = Array.isArray(attendanceList) ? attendanceList : [];
@@ -2130,26 +2305,25 @@
 
       // If sourceList only contains checked-in members but allMembers contains full directory:
       if (Array.isArray(allMembers) && allMembers.length > sourceList.length) {
-        const hasAbsent = sourceList.some(m => {
-          const hist = Array.isArray(m.attendanceHistory) ? m.attendanceHistory : [];
-          return !hist.includes(todayStr) && m.lastCheckIn !== todayStr;
-        });
+        const hasAbsent = sourceList.some(m => !getMemberAttendanceDatesSet(m).has(activeDateStr));
         if (!hasAbsent) {
           sourceList = allMembers;
         }
       }
 
-      // Split the membersList array:
-      // Members whose attendanceHistory includes today go to the 'Present' table
-      // Active members without today's date go to the 'Not Yet Today' table
+      // Split the membersList array for activeDateStr (and keep live today count separate!)
       const presentList = [];
       const notYetList = [];
+      let livePresentTodayCount = 0;
+      let prevDayCount = 0;
 
       sourceList.forEach(m => {
-        const hist = Array.isArray(m.attendanceHistory) ? m.attendanceHistory : [];
-        const isPresentToday = hist.includes(todayStr) || m.lastCheckIn === todayStr;
+        const datesSet = getMemberAttendanceDatesSet(m);
+        if (datesSet.has(todayStr)) livePresentTodayCount++;
+        if (datesSet.has(prevDateStr)) prevDayCount++;
 
-        if (isPresentToday) {
+        const isPresentOnSelectedDate = datesSet.has(activeDateStr);
+        if (isPresentOnSelectedDate) {
           presentList.push(m);
         } else if (isMemberActive(m)) {
           notYetList.push(m);
@@ -2169,9 +2343,11 @@
 
       const count = presentList.length;
       if (countEl) countEl.textContent = count;
-      if (badgeEl) badgeEl.textContent = count;
+      // Keep sidebar badge & Dashboard hero KPI strictly tied to TODAY's live count
+      if (badgeEl) badgeEl.textContent = livePresentTodayCount;
       const statPresentEl = document.getElementById('stat-present-today');
-      if (statPresentEl) statPresentEl.textContent = count.toLocaleString('en-IN');
+      if (statPresentEl) statPresentEl.textContent = livePresentTodayCount.toLocaleString('en-IN');
+
       const kpiPresentEl = document.getElementById('att-kpi-present');
       if (kpiPresentEl) kpiPresentEl.textContent = count.toLocaleString('en-IN');
 
@@ -2190,19 +2366,38 @@
       const badgeNotYetEl = document.getElementById('att-not-yet-count');
       if (badgeNotYetEl) badgeNotYetEl.textContent = notYetCount.toLocaleString('en-IN');
 
+      // Update Yesterday / Previous Day KPI card dynamically for activeDateStr
+      const elAttYesterday = document.getElementById('att-kpi-yesterday');
+      const elAttYesterdayDiff = document.getElementById('att-kpi-yesterday-diff');
+      if (elAttYesterday) elAttYesterday.textContent = prevDayCount.toLocaleString('en-IN');
+      if (elAttYesterdayDiff) {
+        const diff = count - prevDayCount;
+        const refWord = isViewingToday ? 'today' : 'that day';
+        if (diff > 0) {
+          elAttYesterdayDiff.innerHTML = `<span class="sm:hidden">↑ +${diff}</span><span class="hidden sm:inline">↑ +${diff} more ${refWord}</span>`;
+          elAttYesterdayDiff.className = 'inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold px-2 sm:px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap shrink-0';
+        } else if (diff < 0) {
+          elAttYesterdayDiff.innerHTML = `<span class="sm:hidden">↓ ${Math.abs(diff)}</span><span class="hidden sm:inline">↓ ${Math.abs(diff)} fewer ${refWord}</span>`;
+          elAttYesterdayDiff.className = 'inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold px-2 sm:px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap shrink-0';
+        } else {
+          elAttYesterdayDiff.innerHTML = `<span class="sm:hidden">Same</span><span class="hidden sm:inline">Same as ${refWord}</span>`;
+          elAttYesterdayDiff.className = 'inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold px-2 sm:px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap shrink-0';
+        }
+      }
+
       if (typeof renderWeeklyChart === 'function') renderWeeklyChart();
 
       const attQueryTrimmed = String(attendanceSearchQuery || '').trim();
       const isAttSearching = attQueryTrimmed.length > 0;
       const batchTimings = getBatchTimings();
 
-      // Precompute today's sessions per member (grouped: 1 row per member)
+      // Precompute activeDateStr sessions per member (grouped: 1 row per member)
       const memberSessionsMap = new Map();
       let morningBatchCount = 0;
       let eveningBatchCount = 0;
       presentList.forEach(m => {
         const key = m.id || m.memberId || m.name;
-        const sessions = getMemberSessionsForDate(m, todayStr, batchTimings);
+        const sessions = getMemberSessionsForDate(m, activeDateStr, batchTimings);
         memberSessionsMap.set(key, sessions);
         if (sessions.some(s => s.session === 'morning')) morningBatchCount++;
         if (sessions.some(s => s.session === 'evening')) eveningBatchCount++;
@@ -2251,8 +2446,8 @@
             <tr>
               <td colspan="4" class="py-10 text-center text-slate-400">
                 <div class="flex flex-col items-center justify-center gap-1.5">
-                  <p class="font-medium text-slate-700">No ${emptyBatchLabel} batch check-ins yet today</p>
-                  <p class="text-xs text-slate-500">Try switching back to All to see everyone checked in today</p>
+                  <p class="font-medium text-slate-700">No ${emptyBatchLabel} batch check-ins ${isViewingToday ? 'yet today' : `on ${activeDateLabel}`}</p>
+                  <p class="text-xs text-slate-500">Try switching back to All to see everyone checked in</p>
                 </div>
               </td>
             </tr>
@@ -2263,8 +2458,8 @@
                   <div class="w-10 h-10 rounded-xl bg-orange-50 border border-orange-200/60 flex items-center justify-center text-orange-500">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
                   </div>
-                  <p class="font-medium text-slate-700">No one has checked in yet today</p>
-                  <p class="text-xs text-slate-500">Members appear here automatically when they scan the gym QR code or check in at the desk</p>
+                  <p class="font-medium text-slate-700">${isViewingToday ? 'No one has checked in yet today' : `No check-ins recorded on ${activeDateLabel}`}</p>
+                  <p class="text-xs text-slate-500">${isViewingToday ? 'Members appear here automatically when they scan the gym QR code or check in at the desk' : 'Select another date above or jump back to Today'}</p>
                 </div>
               </td>
             </tr>
@@ -2276,12 +2471,14 @@
             const avatarColor = (typeof getAvatarColor === 'function') ? getAvatarColor(name) : '#FF6A1F';
             const docId = m.id || m.memberId || '';
             const safeDocId = String(docId).replace(/'/g, "\\'");
+            const safeName = String(name).replace(/'/g, "\\'");
             const memberKey = m.id || m.memberId || m.name;
-            const sessions = memberSessionsMap.get(memberKey) || getMemberSessionsForDate(m, todayStr, batchTimings);
+            const sessions = memberSessionsMap.get(memberKey) || getMemberSessionsForDate(m, activeDateStr, batchTimings);
             const inTimePillsHtml = sessions.length > 0
               ? `<div class="flex items-center flex-wrap gap-1.5">${sessions.map(s => buildSessionPillHtml(s, false)).join('')}</div>`
               : `<span class="text-xs text-slate-400 font-mono">—</span>`;
-            const secondSessionBtnHtml = buildSecondSessionButtonHtml(safeDocId, sessions, false);
+            const secondSessionBtnHtml = isViewingToday ? buildSecondSessionButtonHtml(safeDocId, sessions, false) : '';
+            const historyBtnHtml = buildAttendanceHistoryIconBtnHtml(safeDocId, safeName);
 
             const expDateStr = m.expiryDate || m.planExpiryDate || m.expiry;
             const days = daysLeft(expDateStr);
@@ -2290,6 +2487,7 @@
 
             const actionHtml = isExpired
               ? `<div class="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                   ${historyBtnHtml}
                    ${secondSessionBtnHtml}
                    <button type="button" onclick="window.openMemberRenewDrawer('${safeDocId}')"
                      class="btn-renew-pill inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 rounded-xl shadow-md shadow-blue-500/25 active:scale-95 transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0"
@@ -2298,8 +2496,9 @@
                    </button>
                  </div>`
               : `<div class="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                   ${historyBtnHtml}
                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/90 shadow-2xs">
-                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Present
+                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>${isViewingToday ? 'Present' : 'Recorded'}
                    </span>
                    ${secondSessionBtnHtml}
                  </div>`;
@@ -2354,16 +2553,16 @@
             </div>
           ` : (emptyBatchLabelMob ? `
             <div class="py-8 px-4 text-center">
-              <p class="font-medium text-slate-700 text-sm">No ${emptyBatchLabelMob} batch check-ins yet today</p>
-              <p class="text-xs text-slate-500 mt-0.5">Try switching back to All to see everyone checked in today</p>
+              <p class="font-medium text-slate-700 text-sm">No ${emptyBatchLabelMob} batch check-ins ${isViewingToday ? 'yet today' : `on ${activeDateLabel}`}</p>
+              <p class="text-xs text-slate-500 mt-0.5">Try switching back to All to see everyone checked in</p>
             </div>
           ` : `
             <div class="py-8 px-4 text-center">
               <div class="w-10 h-10 mx-auto rounded-xl bg-orange-50 border border-orange-200/60 flex items-center justify-center text-orange-500 mb-2">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
               </div>
-              <p class="font-medium text-slate-700 text-sm">No one has checked in yet today</p>
-              <p class="text-xs text-slate-500 mt-0.5">Members appear here automatically when they scan the gym QR code or check in at the desk</p>
+              <p class="font-medium text-slate-700 text-sm">${isViewingToday ? 'No one has checked in yet today' : `No check-ins recorded on ${activeDateLabel}`}</p>
+              <p class="text-xs text-slate-500 mt-0.5">${isViewingToday ? 'Members appear here automatically when they scan the gym QR code or check in at the desk' : 'Select another date above or jump back to Today'}</p>
             </div>
           `);
         } else {
@@ -2376,9 +2575,10 @@
             const safeName = String(name).replace(/'/g, "\\'");
             const safePhone = String(m.phone || '').replace(/'/g, "\\'");
             const memberKey = m.id || m.memberId || m.name;
-            const sessions = memberSessionsMap.get(memberKey) || getMemberSessionsForDate(m, todayStr, batchTimings);
+            const sessions = memberSessionsMap.get(memberKey) || getMemberSessionsForDate(m, activeDateStr, batchTimings);
             const inTimePillsMobile = sessions.map(s => buildSessionPillHtml(s, true)).join('');
-            const secondSessionBtnMobile = buildSecondSessionButtonHtml(safeDocId, sessions, true);
+            const secondSessionBtnMobile = isViewingToday ? buildSecondSessionButtonHtml(safeDocId, sessions, true) : '';
+            const historyBtnMobile = buildAttendanceHistoryIconBtnHtml(safeDocId, safeName);
 
             const expDateStr = m.expiryDate || m.planExpiryDate || m.expiry;
             const days = daysLeft(expDateStr);
@@ -2412,6 +2612,7 @@
             const rightActionMobile = isExpiredOrUnpaid
               ? `<div class="flex flex-col items-end gap-1 shrink-0">
                    <div class="flex items-center gap-1.5">
+                     ${historyBtnMobile}
                      <button type="button"
                        onclick="window.sendWhatsAppReminder('${safeName}', '${safePhone}', '${expDateFormatted}', ${dueAmount})"
                        class="btn-emerald-whatsapp inline-flex items-center justify-center w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white shadow-md shadow-emerald-500/25 active:scale-95 transition-all duration-200 cursor-pointer"
@@ -2432,9 +2633,12 @@
                    ${secondSessionBtnMobile}
                  </div>`
               : `<div class="flex flex-col items-end gap-1 shrink-0">
-                   <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/90 shadow-2xs">
-                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Present
-                   </span>
+                   <div class="flex items-center gap-1.5">
+                     ${historyBtnMobile}
+                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/90 shadow-2xs">
+                       <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>${isViewingToday ? 'Present' : 'Recorded'}
+                     </span>
+                   </div>
                    ${secondSessionBtnMobile}
                  </div>`;
 
@@ -2481,8 +2685,8 @@
                   <div class="w-10 h-10 rounded-xl ${noMembers ? 'bg-slate-100 border border-slate-200 text-slate-500' : 'bg-emerald-50 border border-emerald-200/60 text-emerald-600'} flex items-center justify-center">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${noMembers ? 'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z' : 'M5 13l4 4L19 7'}"/></svg>
                   </div>
-                  <p class="font-medium text-slate-700">${noMembers ? 'No active members yet' : 'All active members have checked in today! 🎉'}</p>
-                  <p class="text-xs text-slate-500">${noMembers ? 'Add your first member to track daily check-ins' : 'Every active member has come in today'}</p>
+                  <p class="font-medium text-slate-700">${noMembers ? 'No active members yet' : (isViewingToday ? 'All active members have checked in today! 🎉' : `All active members checked in on ${activeDateLabel}! 🎉`)}</p>
+                  <p class="text-xs text-slate-500">${noMembers ? 'Add your first member to track daily check-ins' : (isViewingToday ? 'Every active member has come in today' : 'Every active member had a recorded visit')}</p>
                 </div>
               </td>
             </tr>
@@ -2525,9 +2729,11 @@
                   ${expiryPill}
                 </td>
 
-                <!-- Actions: Green WhatsApp reminder & 'Mark present' button -->
+                <!-- Actions: Calendar History + (Live only: WhatsApp reminder & 'Check In') -->
                 <td class="py-4 px-3 text-right">
-                  <div class="flex items-center justify-end gap-2.5">
+                  <div class="flex items-center justify-end gap-2">
+                    ${buildAttendanceHistoryIconBtnHtml(safeDocId, safeName)}
+                    ${isViewingToday ? `
                     <!-- WhatsApp Reminder -->
                     <button type="button"
                       onclick="window.sendMissedReminderWhatsApp('${safeDocId}')"
@@ -2548,7 +2754,7 @@
                         <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
                       </svg>
                       <span>Check In</span>
-                    </button>
+                    </button>` : `<span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-500 border border-slate-200">Absent</span>`}
                   </div>
                 </td>
               </tr>
@@ -2571,8 +2777,8 @@
               <div class="w-10 h-10 mx-auto rounded-xl ${noMembers ? 'bg-slate-100 border border-slate-200 text-slate-500' : 'bg-emerald-50 border border-emerald-200/60 text-emerald-600'} flex items-center justify-center mb-2">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${noMembers ? 'M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z' : 'M5 13l4 4L19 7'}"/></svg>
               </div>
-              <p class="font-medium text-slate-700 text-sm">${noMembers ? 'No active members yet' : 'All active members have checked in today! 🎉'}</p>
-              <p class="text-xs text-slate-500 mt-0.5">${noMembers ? 'Add your first member to track daily check-ins' : 'Every active member has come in today'}</p>
+              <p class="font-medium text-slate-700 text-sm">${noMembers ? 'No active members yet' : (isViewingToday ? 'All active members have checked in today! 🎉' : `All active members checked in on ${activeDateLabel}! 🎉`)}</p>
+              <p class="text-xs text-slate-500 mt-0.5">${noMembers ? 'Add your first member to track daily check-ins' : (isViewingToday ? 'Every active member has come in today' : 'Every active member had a recorded visit')}</p>
             </div>
           `;
         } else {
@@ -2606,8 +2812,8 @@
               history.push(m.lastCheckIn);
             }
             const pastDates = history
-              .filter(d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.trim()) && d.trim() < todayStr && d.trim() !== todayStr)
-              .map(d => d.trim())
+              .map(d => (typeof d === 'string' ? d.split('|')[0].trim() : ''))
+              .filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && d < todayStr && d !== todayStr)
               .sort()
               .reverse();
             if (pastDates.length > 0) {
@@ -2641,8 +2847,10 @@
                   </div>
                 </div>
 
-                <!-- Right: WhatsApp + Check In -->
+                <!-- Right: Calendar History + (Live only: WhatsApp + Check In) -->
                 <div class="flex items-center gap-1.5 shrink-0">
+                  ${buildAttendanceHistoryIconBtnHtml(safeDocId, safeName)}
+                  ${isViewingToday ? `
                   <!-- WhatsApp Button -->
                   <button type="button"
                     onclick="window.sendMissedReminderWhatsApp('${safeDocId}')"
@@ -2663,7 +2871,7 @@
                       <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
                     </svg>
                     <span>Check In</span>
-                  </button>
+                  </button>` : `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 border border-slate-200">Absent</span>`}
                 </div>
               </div>
             `;
@@ -2765,7 +2973,306 @@
       member.session = targetSession;
 
       updateDashboardMembers([...allMembers]);
+      if (_ahDrawerMemberId && (_ahDrawerMemberId === member.id || _ahDrawerMemberId === member.memberId)) {
+        renderAttendanceHistoryDrawer();
+      }
       showToast(`${member.name} marked present for ${sessionLabel} batch!`, 'success');
+    };
+
+    // ── Member Monthly Attendance Calendar Drawer ─────────
+    function renderSelectedAttendanceDayLog(member, dateIso, sessions) {
+      const logBox = document.getElementById('ah-selected-day-log');
+      if (!logBox) return;
+      if (!dateIso || !Array.isArray(sessions) || sessions.length === 0) {
+        logBox.classList.add('hidden');
+        logBox.innerHTML = '';
+        return;
+      }
+      const dateLabel = formatAttendanceDateLabel(dateIso);
+      const rowsHtml = sessions.map(s => {
+        const isEv = s.session === 'evening';
+        const icon = isEv ? '🌙' : '☀️';
+        const batchName = isEv ? 'Evening' : 'Morning';
+        const timeText = s.timeUnknown ? 'Time not recorded' : s.time;
+        const badgeCls = isEv ? 'ah-batch-pill ah-batch-evening' : 'ah-batch-pill ah-batch-morning';
+        return `
+          <div class="ah-day-log-row">
+            <span class="${badgeCls}">${icon} ${batchName}</span>
+            <span class="ah-day-log-time">${timeText}</span>
+          </div>
+        `;
+      }).join('');
+      logBox.innerHTML = `
+        <div class="ah-day-log-header">
+          <span class="ah-day-log-date">${dateLabel}</span>
+          <span class="ah-day-log-count">${sessions.length} ${sessions.length === 1 ? 'visit' : 'visits'}</span>
+        </div>
+        ${rowsHtml}
+      `;
+      logBox.classList.remove('hidden');
+    }
+
+    function renderAttendanceHistoryDrawer() {
+      if (!_ahDrawerMemberId) return;
+      const member = (allMembers || []).find(m => m.id === _ahDrawerMemberId || m.memberId === _ahDrawerMemberId);
+      if (!member) return;
+
+      const now = new Date();
+      const curYear = now.getFullYear();
+      const curMonth = now.getMonth();
+      if (_ahDrawerYear === null || _ahDrawerMonth === null) {
+        _ahDrawerYear = curYear;
+        _ahDrawerMonth = curMonth;
+      }
+
+      const todayStr = getAttendanceTodayIso();
+      const timings = getBatchTimings();
+
+      // Header
+      const name = String(member.name || 'Member').trim();
+      const avatarEl = document.getElementById('ah-drawer-avatar');
+      if (avatarEl) {
+        avatarEl.textContent = name ? name[0].toUpperCase() : 'M';
+        avatarEl.style.background = (typeof getAvatarColor === 'function') ? getAvatarColor(name) : '#2563EB';
+      }
+      const nameEl = document.getElementById('ah-drawer-name');
+      if (nameEl) nameEl.textContent = name;
+      const phoneEl = document.getElementById('ah-drawer-phone');
+      if (phoneEl) {
+        const cleanPhone = String(member.phone || member.phoneNumber || member.mobile || '').trim();
+        phoneEl.textContent = cleanPhone ? (cleanPhone.startsWith('+') ? cleanPhone : `+91 ${cleanPhone}`) : '+91 —';
+      }
+      const idEl = document.getElementById('ah-drawer-member-id');
+      if (idEl) idEl.textContent = member.memberId || member.id || 'GYM-0000';
+
+      const statusBadge = document.getElementById('ah-drawer-status-badge');
+      if (statusBadge) {
+        const active = isMemberActive(member);
+        statusBadge.textContent = active ? 'ACTIVE' : 'EXPIRED';
+        statusBadge.className = active ? 'ah-badge-active' : 'ah-badge-expired';
+      }
+
+      // Month label & Next button guard (no future months)
+      const monthStartDate = new Date(_ahDrawerYear, _ahDrawerMonth, 1);
+      const monthLabelEl = document.getElementById('ah-month-label');
+      if (monthLabelEl) {
+        monthLabelEl.textContent = monthStartDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+      }
+      const nextBtn = document.getElementById('ah-month-next');
+      if (nextBtn) {
+        nextBtn.disabled = (_ahDrawerYear > curYear) || (_ahDrawerYear === curYear && _ahDrawerMonth >= curMonth);
+      }
+
+      // Build month attendance map: dateIso -> sessions[]
+      const monthPrefix = `${_ahDrawerYear}-${String(_ahDrawerMonth + 1).padStart(2, '0')}-`;
+      const datesSet = getMemberAttendanceDatesSet(member);
+      const monthSessionsMap = new Map();
+      let morningVisits = 0;
+      let eveningVisits = 0;
+      const flatVisits = [];
+
+      datesSet.forEach(dateIso => {
+        if (!dateIso.startsWith(monthPrefix)) return;
+        const sessions = getMemberSessionsForDate(member, dateIso, timings);
+        if (sessions.length === 0) return;
+        monthSessionsMap.set(dateIso, sessions);
+        sessions.forEach(s => {
+          if (s.session === 'evening') eveningVisits++;
+          else morningVisits++;
+          flatVisits.push({ dateIso, ...s });
+        });
+      });
+
+      const daysPresent = monthSessionsMap.size;
+      const totalVisits = morningVisits + eveningVisits;
+
+      const statDaysEl = document.getElementById('ah-stat-days');
+      const statMorningEl = document.getElementById('ah-stat-morning');
+      const statEveningEl = document.getElementById('ah-stat-evening');
+      const statTotalEl = document.getElementById('ah-stat-total');
+      if (statDaysEl) statDaysEl.textContent = String(daysPresent);
+      if (statMorningEl) statMorningEl.textContent = String(morningVisits);
+      if (statEveningEl) statEveningEl.textContent = String(eveningVisits);
+      if (statTotalEl) statTotalEl.textContent = String(totalVisits);
+
+      // Build interactive Mon–Sun Calendar Grid
+      const gridEl = document.getElementById('ah-calendar-grid');
+      if (gridEl) {
+        const daysInMonth = new Date(_ahDrawerYear, _ahDrawerMonth + 1, 0).getDate();
+        const firstDow = (new Date(_ahDrawerYear, _ahDrawerMonth, 1).getDay() + 6) % 7; // Mon=0 .. Sun=6
+        const cells = [];
+
+        for (let i = 0; i < firstDow; i++) {
+          cells.push('<div class="ah-cal-spacer"></div>');
+        }
+
+        for (let day = 1; day <= daysInMonth; day++) {
+          const dateIso = `${monthPrefix}${String(day).padStart(2, '0')}`;
+          const sessions = monthSessionsMap.get(dateIso) || [];
+          const hasM = sessions.some(s => s.session === 'morning');
+          const hasE = sessions.some(s => s.session === 'evening');
+          const isFuture = dateIso > todayStr;
+          const isTodayCell = dateIso === todayStr;
+          const isSelected = Boolean(_ahSelectedDayIso && _ahSelectedDayIso === dateIso && sessions.length > 0);
+
+          let cls = 'ah-cal-cell';
+          let dotsHtml = '<span class="ah-cal-dots"></span>';
+          let clickable = false;
+
+          if (hasM && hasE) {
+            cls += ' ah-cal-both';
+            dotsHtml = '<span class="ah-cal-dots"><span class="ah-dot-morning"></span><span class="ah-dot-evening"></span></span>';
+            clickable = true;
+          } else if (hasM) {
+            cls += ' ah-cal-morning';
+            dotsHtml = '<span class="ah-cal-dots"><span class="ah-dot-morning"></span></span>';
+            clickable = true;
+          } else if (hasE) {
+            cls += ' ah-cal-evening';
+            dotsHtml = '<span class="ah-cal-dots"><span class="ah-dot-evening"></span></span>';
+            clickable = true;
+          } else if (isFuture) {
+            cls += ' ah-cal-future';
+          } else {
+            cls += ' ah-cal-empty';
+          }
+
+          if (isTodayCell) cls += ' ah-cal-today';
+          if (isSelected) cls += ' ah-cal-selected';
+
+          if (clickable) {
+            cells.push(`<button type="button" onclick="window.selectAttendanceCalendarDay('${dateIso}')" class="${cls}" title="${formatAttendanceDateLabel(dateIso)}"><span>${day}</span>${dotsHtml}</button>`);
+          } else {
+            cells.push(`<div class="${cls}"><span>${day}</span>${dotsHtml}</div>`);
+          }
+        }
+        gridEl.innerHTML = cells.join('');
+      }
+
+      // Update selected day log
+      if (_ahSelectedDayIso && monthSessionsMap.has(_ahSelectedDayIso)) {
+        renderSelectedAttendanceDayLog(member, _ahSelectedDayIso, monthSessionsMap.get(_ahSelectedDayIso));
+      } else {
+        _ahSelectedDayIso = '';
+        renderSelectedAttendanceDayLog(member, '', []);
+      }
+
+      // Chronological list of month's visits (newest date first; Morning before Evening on same day)
+      flatVisits.sort((a, b) => {
+        if (a.dateIso !== b.dateIso) return b.dateIso.localeCompare(a.dateIso);
+        return (a.session === 'evening' ? 1 : 0) - (b.session === 'evening' ? 1 : 0);
+      });
+
+      const visitsCountLabel = document.getElementById('ah-visits-count-label');
+      if (visitsCountLabel) visitsCountLabel.textContent = `${flatVisits.length} ${flatVisits.length === 1 ? 'visit' : 'visits'}`;
+
+      const visitsListEl = document.getElementById('ah-visits-list');
+      if (visitsListEl) {
+        if (flatVisits.length === 0) {
+          visitsListEl.innerHTML = `<div class="ah-visits-empty">No attendance records in this month</div>`;
+        } else {
+          visitsListEl.innerHTML = flatVisits.map(v => {
+            const isEv = v.session === 'evening';
+            const badgeCls = isEv ? 'ah-batch-pill ah-batch-evening' : 'ah-batch-pill ah-batch-morning';
+            const timeStr = v.timeUnknown ? 'Recorded' : v.time;
+            return `
+              <button type="button" onclick="window.selectAttendanceCalendarDay('${v.dateIso}')" class="ah-visit-row">
+                <span class="ah-visit-date">${formatAttendanceDateLabel(v.dateIso)}</span>
+                <span class="${badgeCls}">${isEv ? '🌙 Evening' : '☀️ Morning'}</span>
+                <span class="ah-visit-time">${timeStr}</span>
+              </button>
+            `;
+          }).join('');
+        }
+      }
+    }
+    window.renderAttendanceHistoryDrawer = renderAttendanceHistoryDrawer;
+
+    window.openAttendanceHistoryDrawer = function (memberLookupId) {
+      if (!memberLookupId) return;
+      const member = (allMembers || []).find(m => m.id === memberLookupId || m.memberId === memberLookupId);
+      if (!member) {
+        showToast('Member not found', 'error');
+        return;
+      }
+
+      // Close Payment History drawer if open so drawers never overlap
+      if (window.currentPaymentHistoryMemberId && typeof window.closePaymentHistoryDrawer === 'function') {
+        window.closePaymentHistoryDrawer();
+      }
+
+      const now = new Date();
+      _ahDrawerMemberId = member.id || member.memberId;
+      _ahDrawerYear = now.getFullYear();
+      _ahDrawerMonth = now.getMonth();
+      const todayStr = getAttendanceTodayIso();
+      _ahSelectedDayIso = getMemberAttendanceDatesSet(member).has(todayStr) ? todayStr : '';
+
+      renderAttendanceHistoryDrawer();
+
+      const backdrop = document.getElementById('attendanceHistoryBackdrop');
+      const drawer = document.getElementById('attendanceHistoryDrawer');
+      if (!backdrop || !drawer) return;
+
+      if (window._ahDrawerCloseTimer) {
+        clearTimeout(window._ahDrawerCloseTimer);
+        window._ahDrawerCloseTimer = null;
+      }
+
+      backdrop.classList.remove('hidden');
+      drawer.classList.remove('hidden');
+      requestAnimationFrame(() => {
+        backdrop.classList.remove('opacity-0');
+        backdrop.classList.add('opacity-100');
+        drawer.classList.remove('translate-x-full');
+        drawer.classList.add('translate-x-0');
+      });
+      document.body.classList.add('overflow-hidden');
+    };
+
+    window.closeAttendanceHistoryDrawer = function () {
+      const backdrop = document.getElementById('attendanceHistoryBackdrop');
+      const drawer = document.getElementById('attendanceHistoryDrawer');
+      if (!backdrop || !drawer) return;
+
+      backdrop.classList.remove('opacity-100');
+      backdrop.classList.add('opacity-0');
+      drawer.classList.remove('translate-x-0');
+      drawer.classList.add('translate-x-full');
+
+      if (window._ahDrawerCloseTimer) {
+        clearTimeout(window._ahDrawerCloseTimer);
+      }
+      window._ahDrawerCloseTimer = setTimeout(() => {
+        backdrop.classList.add('hidden');
+        drawer.classList.add('hidden');
+        const phDrawer = document.getElementById('paymentHistoryDrawer');
+        if (!phDrawer || phDrawer.classList.contains('hidden')) {
+          document.body.classList.remove('overflow-hidden');
+        }
+        _ahDrawerMemberId = null;
+        _ahSelectedDayIso = '';
+        window._ahDrawerCloseTimer = null;
+      }, 300);
+    };
+
+    window.shiftAttendanceCalendarMonth = function (delta) {
+      if (_ahDrawerYear === null || _ahDrawerMonth === null) return;
+      const next = new Date(_ahDrawerYear, _ahDrawerMonth + Number(delta || 0), 1);
+      const now = new Date();
+      if (next.getFullYear() > now.getFullYear() || (next.getFullYear() === now.getFullYear() && next.getMonth() > now.getMonth())) {
+        return;
+      }
+      _ahDrawerYear = next.getFullYear();
+      _ahDrawerMonth = next.getMonth();
+      _ahSelectedDayIso = '';
+      renderAttendanceHistoryDrawer();
+    };
+
+    window.selectAttendanceCalendarDay = function (dateIso) {
+      if (!dateIso || !_ahDrawerMemberId) return;
+      _ahSelectedDayIso = dateIso;
+      renderAttendanceHistoryDrawer();
     };
 
     window.toggleNotYetSection = function () {
@@ -3072,9 +3579,17 @@
       printWindow.document.close();
     };
 
-    // Close QR modal on Escape key
+    // Close QR / Batch Timings modal / Attendance drawer on Escape key
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') {
+        const ahDrawer = document.getElementById('attendanceHistoryDrawer');
+        if (ahDrawer && !ahDrawer.classList.contains('hidden')) {
+          window.closeAttendanceHistoryDrawer();
+        }
+        const btModal = document.getElementById('batchTimingsModal');
+        if (btModal && !btModal.classList.contains('hidden')) {
+          window.closeBatchTimingsModal();
+        }
         const qrModal = document.getElementById('qrCodeModal');
         if (qrModal && !qrModal.classList.contains('hidden')) {
           window.closeQrCodeModal();
@@ -3349,9 +3864,10 @@
             ${pillHtml}
           </td>
 
-          <!-- Actions (Fixed width container for WhatsApp/Renew/Edit/Delete) -->
+          <!-- Actions (Fixed width container for Calendar/WhatsApp/Renew/Edit/Delete) -->
           <td class="px-4 py-2 whitespace-nowrap">
-            <div class="flex items-center justify-end gap-2 w-52 ml-auto">
+            <div class="flex items-center justify-end gap-1.5 w-60 ml-auto">
+              ${buildAttendanceHistoryIconBtnHtml(safeDocId, safeName)}
               ${status !== 'active' ? `
               <button type="button" onclick="sendWhatsAppReminder('${safeName}', '${safePhone}', '${expDateFormatted}', ${planAmount})" class="p-1.5 text-green-500 hover:text-green-700 hover:bg-green-50 rounded-md transition-colors cursor-pointer" title="Send WhatsApp Reminder">
                 <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18a8 8 0 0 1-4.1-1.1l-.3-.2-3.1.8.8-3-.2-.3A8 8 0 1 1 12 20zm4.4-6c-.2-.1-1.4-.7-1.7-.8-.2-.1-.4-.1-.5.1s-.7.8-.8 1c-.1.1-.3.2-.5.1a6.6 6.6 0 0 1-2-1.3 7.3 7.3 0 0 1-1.4-1.8c-.1-.2 0-.4.1-.5l.4-.5c.1-.1.2-.3.3-.4a.4.4 0 0 0 0-.4l-.8-2c-.2-.5-.4-.4-.5-.4h-.5a1 1 0 0 0-.7.3A3.1 3.1 0 0 0 7 8.2a5.4 5.4 0 0 0 1.1 2.9 12.3 12.3 0 0 0 4.8 4.2c.7.3 1.2.5 1.6.6a3.8 3.8 0 0 0 1.8.1 3 3 0 0 0 2-1.4 2.5 2.5 0 0 0 .2-1.4c-.1-.1-.3-.2-.5-.3z"/></svg>
@@ -3413,8 +3929,9 @@
             </div>
           </div>
 
-          <!-- Bottom: Action buttons (Add Fees, WhatsApp, Edit, Delete) in a flex row -->
-          <div class="pt-3 border-t border-slate-100 flex items-center justify-end gap-2.5 flex-wrap">
+          <!-- Bottom: Action buttons (Calendar, Add Fees, WhatsApp, Edit, Delete) in a flex row -->
+          <div class="pt-3 border-t border-slate-100 flex items-center justify-end gap-2 flex-wrap">
+            ${buildAttendanceHistoryIconBtnHtml(safeDocId, safeName)}
             <button type="button" onclick="window.openMemberRenewDrawer('${safeDocId}')" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 rounded-lg shadow-sm shadow-blue-500/30 ring-1 ring-blue-500/20 active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0" title="Add Fees">
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
               <span>Add Fees</span>
@@ -3452,7 +3969,7 @@
                 <th class="py-2 px-4">Phone</th>
                 <th class="py-2 px-4">Plan expiry</th>
                 <th class="py-2 px-4 text-center">Status</th>
-                <th class="w-52 py-2 px-4 text-right"></th>
+                <th class="w-60 py-2 px-4 text-right"></th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100 bg-white">
@@ -6566,6 +7083,9 @@
     };
 
     window.openPaymentHistoryDrawer = function (memberLookupId) {
+      if (_ahDrawerMemberId && typeof window.closeAttendanceHistoryDrawer === 'function') {
+        window.closeAttendanceHistoryDrawer();
+      }
       window.toggleDrawerRenewForm(false);
       const rendered = window.renderPaymentHistoryDrawerContent(memberLookupId);
       if (!rendered) {
@@ -6619,7 +7139,10 @@
       window._phDrawerCloseTimer = setTimeout(() => {
         backdrop.classList.add('hidden');
         drawer.classList.add('hidden');
-        document.body.classList.remove('overflow-hidden');
+        const ahDrawer = document.getElementById('attendanceHistoryDrawer');
+        if (!ahDrawer || ahDrawer.classList.contains('hidden')) {
+          document.body.classList.remove('overflow-hidden');
+        }
         window.currentPaymentHistoryMemberId = null;
         window._phDrawerCloseTimer = null;
       }, 300);

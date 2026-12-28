@@ -15,7 +15,7 @@
     href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><text y='20' font-size='20'>⚡</text></svg>">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
-  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/styles.css?v=20261228b">
   <link rel="stylesheet" href="gympro-theme.css">
   <link rel="stylesheet" href="css/tailwind.css">
 </head>
@@ -664,18 +664,18 @@
                 </div>
                 <div class="min-w-0">
                   <div class="flex items-center gap-2.5 flex-wrap">
-                    <h1 class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight font-sans">Today's
+                    <h1 id="att-hero-title" class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight font-sans">Today's
                       Attendance</h1>
-                    <!-- Glowing pulsing Live Real-Time badge -->
-                    <span
+                    <!-- Glowing pulsing Live Real-Time badge (switches to History pill on past dates) -->
+                    <span id="att-hero-status-pill"
                       class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/90 shadow-[0_0_12px_rgba(16,185,129,0.22)]">
-                      <span class="relative flex h-2 w-2">
+                      <span id="att-hero-status-dot" class="relative flex h-2 w-2">
                         <span
                           class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                         <span
                           class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500 shadow-[0_0_8px_#10B981]"></span>
                       </span>
-                      Live
+                      <span id="att-hero-status-text">Live</span>
                     </span>
                   </div>
                   <p class="text-xs sm:text-sm text-slate-500 font-medium mt-1 flex items-center gap-1.5"
@@ -685,10 +685,26 @@
                 </div>
               </div>
 
-              <!-- Action button: Gym QR Code Modal Trigger with rich orange-to-amber gradient & active press scale animation -->
-              <div class="flex items-center gap-2.5 shrink-0">
-                <button type="button" onclick="window.openQrCodeModal()"
-                  class="btn-qr-action inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 text-xs sm:text-sm font-extrabold text-white bg-gradient-to-r from-[#FF8A3D] via-[#FF6A1F] to-[#F04A00] hover:from-[#FF7824] hover:to-[#DE3D00] rounded-xl shadow-lg shadow-orange-500/30 hover:shadow-orange-500/40 active:scale-95 transition-all duration-200 cursor-pointer"
+              <!-- Right Controls: Date-Wise History Picker + Gym QR Code Modal Trigger -->
+              <div class="flex flex-wrap items-center gap-2.5 w-full sm:w-auto sm:justify-end">
+                <div id="att-date-picker-bar"
+                  class="inline-flex items-center gap-1 bg-slate-50 border border-slate-200/90 rounded-xl p-1 shadow-2xs max-w-full">
+                  <button type="button" id="att-date-prev-btn" onclick="window.shiftAttendanceDate(-1)"
+                    class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white hover:bg-slate-100 border border-slate-200/80 text-slate-700 hover:text-slate-900 flex items-center justify-center transition-colors cursor-pointer shrink-0 font-bold text-base leading-none"
+                    title="Previous day" aria-label="Previous day">‹</button>
+                  <input type="date" id="att-date-input" onchange="window.onAttendanceDateChange(this.value)"
+                    class="min-w-0 w-[124px] sm:w-[136px] px-2 py-1 text-xs font-bold text-slate-800 bg-white border border-slate-200/80 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-400 cursor-pointer"
+                    aria-label="Select attendance date">
+                  <button type="button" id="att-date-next-btn" onclick="window.shiftAttendanceDate(1)" disabled
+                    class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white hover:bg-slate-100 border border-slate-200/80 text-slate-700 hover:text-slate-900 flex items-center justify-center transition-colors cursor-pointer shrink-0 font-bold text-base leading-none disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white"
+                    title="Next day" aria-label="Next day">›</button>
+                  <button type="button" id="att-date-today-btn" onclick="window.resetAttendanceDateToToday()"
+                    class="hidden px-2.5 h-7 sm:h-8 rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    style="color: #fff !important;" title="Jump back to today">Today</button>
+                </div>
+
+                <button type="button" id="att-hero-qr-btn" onclick="window.openQrCodeModal()"
+                  class="btn-qr-action inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 text-xs sm:text-sm font-extrabold text-white bg-gradient-to-r from-[#FF8A3D] via-[#FF6A1F] to-[#F04A00] hover:from-[#FF7824] hover:to-[#DE3D00] rounded-xl shadow-lg shadow-orange-500/30 hover:shadow-orange-500/40 active:scale-95 transition-all duration-200 cursor-pointer shrink-0"
                   style="color: #fff !important;">
                   <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"
                     style="stroke: #fff !important;">
@@ -721,7 +737,7 @@
 
               <!-- Header: label + icon -->
               <div class="flex items-center justify-between mb-3.5">
-                <span class="text-xs font-black tracking-wider uppercase text-white font-sans"
+                <span id="att-kpi-present-label" class="text-xs font-black tracking-wider uppercase text-white font-sans"
                   style="color: #fff !important;">PRESENT TODAY</span>
                 <div
                   class="w-9 h-9 rounded-xl flex items-center justify-center group-hover:scale-105 transition-transform duration-200"
@@ -753,14 +769,14 @@
               <div class="pt-2 border-t border-white/20 flex items-center justify-between text-xs font-medium"
                 style="color: #fff !important;">
                 <span class="flex items-center gap-2 text-white font-medium" style="color: #fff !important;">
-                  <span class="relative flex h-2 w-2">
+                  <span id="att-kpi-live-dot" class="relative flex h-2 w-2">
                     <span
                       class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                     <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-400"></span>
                   </span>
-                  Checked in today
+                  <span id="att-kpi-footer-label" style="color: #fff !important;">Checked in today</span>
                 </span>
-                <span
+                <span id="att-kpi-live-pill"
                   class="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider"
                   style="background: rgba(255,255,255,0.22); color: #fff !important; border: 1px solid rgba(255,255,255,0.25);">
                   LIVE
@@ -772,7 +788,7 @@
             <div
               class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3.5 sm:p-5 hover:shadow-md transition-all duration-200 group overflow-hidden">
               <div class="flex items-center justify-between mb-3.5">
-                <span class="text-[11px] sm:text-xs font-black tracking-wider uppercase text-slate-500 font-sans">Not
+                <span id="att-kpi-not-yet-label" class="text-[11px] sm:text-xs font-black tracking-wider uppercase text-slate-500 font-sans">Not
                   Yet Today</span>
                 <div
                   class="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-amber-50 flex items-center justify-center text-amber-500 group-hover:scale-105 transition-transform duration-200">
@@ -792,7 +808,7 @@
 
               <div
                 class="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] sm:text-xs text-slate-500 font-medium">
-                <span class="truncate"><span class="sm:hidden">Pending</span><span class="hidden sm:inline">Yet to come
+                <span id="att-kpi-not-yet-sub" class="truncate"><span class="sm:hidden">Pending</span><span class="hidden sm:inline">Yet to come
                     today</span></span>
                 <span
                   class="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full whitespace-nowrap shrink-0">
@@ -805,7 +821,7 @@
             <div
               class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3.5 sm:p-5 hover:shadow-md transition-all duration-200 group overflow-hidden">
               <div class="flex items-center justify-between mb-3.5">
-                <span
+                <span id="att-kpi-prevday-label"
                   class="text-[11px] sm:text-xs font-black tracking-wider uppercase text-slate-500 font-sans">Yesterday</span>
                 <div
                   class="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-blue-50 flex items-center justify-center text-blue-500 group-hover:scale-105 transition-transform duration-200">
@@ -825,7 +841,7 @@
 
               <div
                 class="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] sm:text-xs text-slate-500 font-medium">
-                <span class="truncate"><span class="sm:hidden">Today</span><span class="hidden sm:inline">Compared to
+                <span id="att-kpi-prevday-sub" class="truncate"><span class="sm:hidden">Today</span><span class="hidden sm:inline">Compared to
                     today</span></span>
                 <span id="att-kpi-yesterday-diff"
                   class="inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold px-2 sm:px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap shrink-0">
@@ -851,8 +867,8 @@
                   </svg>
                 </div>
                 <div>
-                  <h2 class="text-base sm:text-lg font-black text-slate-900 font-sans tracking-tight">Present Today</h2>
-                  <p class="text-xs text-slate-500 font-medium">Members who checked in today</p>
+                  <h2 id="att-present-section-title" class="text-base sm:text-lg font-black text-slate-900 font-sans tracking-tight">Present Today</h2>
+                  <p id="att-present-section-sub" class="text-xs text-slate-500 font-medium">Members who checked in today</p>
                 </div>
               </div>
 
@@ -929,14 +945,14 @@
                 </div>
                 <div>
                   <div class="flex items-center gap-2.5">
-                    <h2 class="text-base sm:text-lg font-black text-slate-900 font-sans tracking-tight">Not Yet Today
+                    <h2 id="att-out-title" class="text-base sm:text-lg font-black text-slate-900 font-sans tracking-tight">Not Yet Today
                     </h2>
                     <span id="att-not-yet-count"
                       class="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-amber-50 text-amber-700 border border-amber-200/90 shadow-2xs">
                       0
                     </span>
                   </div>
-                  <p class="text-xs text-slate-500 font-medium mt-0.5">Active members who haven't come in today</p>
+                  <p id="att-out-sub" class="text-xs text-slate-500 font-medium mt-0.5">Active members who haven't come in today</p>
                 </div>
               </div>
 
@@ -2610,6 +2626,112 @@
     </div>
   </aside>
 
+  <!-- ─────────────────────────────────────────────────
+     MEMBER ATTENDANCE HISTORY CALENDAR DRAWER (SLIDE-OVER)
+  ───────────────────────────────────────────────── -->
+  <div id="attendanceHistoryBackdrop" onclick="window.closeAttendanceHistoryDrawer()"
+    class="opacity-0 hidden"></div>
+
+  <aside id="attendanceHistoryDrawer" role="dialog" aria-modal="true" aria-labelledby="ah-drawer-name"
+    class="translate-x-full hidden">
+    <!-- Header (matches Payment Timeline Drawer) -->
+    <div class="ah-drawer-header">
+      <div class="ah-drawer-header-main">
+        <div id="ah-drawer-avatar" class="ah-drawer-avatar">M</div>
+        <div class="min-w-0">
+          <div class="ah-drawer-title-row">
+            <h3 id="ah-drawer-name" class="ah-drawer-name">Member Name</h3>
+            <span id="ah-drawer-status-badge" class="ah-badge-active">ACTIVE</span>
+          </div>
+          <div class="ah-drawer-meta">
+            <span id="ah-drawer-phone">+91 —</span>
+            <span>•</span>
+            <span id="ah-drawer-member-id" class="ah-drawer-member-id">GYM-0000</span>
+          </div>
+        </div>
+      </div>
+      <button type="button" onclick="window.closeAttendanceHistoryDrawer()" class="ah-close-icon-btn"
+        title="Close" aria-label="Close attendance history drawer">
+        <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- Body (Month Switcher + 4-Col Stat Grid + 7-Col Calendar + Selected Day Log + Visits List) -->
+    <div id="ah-drawer-body" class="ah-drawer-body">
+      <!-- Month Switcher -->
+      <div class="ah-month-bar">
+        <button type="button" id="ah-month-prev" onclick="window.shiftAttendanceCalendarMonth(-1)" class="ah-month-btn">
+          ‹ Prev
+        </button>
+        <p id="ah-month-label" class="ah-month-label">—</p>
+        <button type="button" id="ah-month-next" onclick="window.shiftAttendanceCalendarMonth(1)" class="ah-month-btn">
+          Next ›
+        </button>
+      </div>
+
+      <!-- 4-Column Summary Stat Grid -->
+      <div class="ah-summary-grid">
+        <div class="ah-stat-card ah-stat-days">
+          <p id="ah-stat-days" class="ah-stat-num">0</p>
+          <p class="ah-stat-lbl">Days<br>Present</p>
+        </div>
+        <div class="ah-stat-card ah-stat-morning">
+          <p id="ah-stat-morning" class="ah-stat-num">0</p>
+          <p class="ah-stat-lbl">Morning</p>
+        </div>
+        <div class="ah-stat-card ah-stat-evening">
+          <p id="ah-stat-evening" class="ah-stat-num">0</p>
+          <p class="ah-stat-lbl">Evening</p>
+        </div>
+        <div class="ah-stat-card ah-stat-total">
+          <p id="ah-stat-total" class="ah-stat-num">0</p>
+          <p class="ah-stat-lbl">Total<br>Visits</p>
+        </div>
+      </div>
+
+      <!-- Interactive 7-Column Monthly Calendar Grid (Mon–Sun) -->
+      <div class="ah-calendar-card">
+        <div class="ah-weekdays-row">
+          <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+        </div>
+        <div id="ah-calendar-grid" class="ah-calendar-grid">
+          <!-- Day cells injected by JS -->
+        </div>
+        <div class="ah-legend-row">
+          <span class="ah-legend-item"><span class="ah-dot-morning"></span>Morning</span>
+          <span class="ah-legend-item"><span class="ah-dot-evening"></span>Evening</span>
+          <span class="ah-legend-item"><span class="ah-cal-dots"><span class="ah-dot-morning"></span><span class="ah-dot-evening"></span></span>Both</span>
+        </div>
+      </div>
+
+      <!-- Selected Day Check-In Log -->
+      <div id="ah-selected-day-log" class="ah-selected-day-log hidden">
+        <!-- Populated when clicking a highlighted day -->
+      </div>
+
+      <!-- Chronological List of Month's Visits -->
+      <div class="ah-visits-section">
+        <div class="ah-visits-header">
+          <p class="ah-visits-title">Monthly Visit Log</p>
+          <span id="ah-visits-count-label" class="ah-visits-count">0 visits</span>
+        </div>
+        <div id="ah-visits-list" class="ah-visits-list">
+          <!-- Rows injected by JS -->
+        </div>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="ah-drawer-footer">
+      <p class="ah-footer-note">Tap any highlighted day to inspect check-in times</p>
+      <button type="button" onclick="window.closeAttendanceHistoryDrawer()" class="ah-footer-close-btn">
+        Close
+      </button>
+    </div>
+  </aside>
+
   <!-- ═════════════════════════════════════════════════
        GYM QR CODE & NFC CHECK-IN STANDEE MODAL
   ═════════════════════════════════════════════════ -->
@@ -2772,7 +2894,7 @@
   <!-- ─────────────────────────────────────────────────
      JAVASCRIPT: FIREBASE V9 + REAL-TIME DASHBOARD
 ───────────────────────────────────────────────── -->
-  <script type="module" src="js/app.js"></script>
+  <script type="module" src="js/app.js?v=20261228b"></script>
 
   <!-- ── Redesigned Payments Page Controller & Interactions ── -->
   <script src="js/payments.js"></script>
