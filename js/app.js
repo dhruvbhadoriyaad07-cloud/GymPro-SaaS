@@ -974,6 +974,11 @@
       if (document.getElementById('reports-view') && !document.getElementById('reports-view').classList.contains('hidden') && typeof window.renderReportsView === 'function') {
         window.renderReportsView();
       }
+
+      // 11. Refresh Smart Notification Bell badge & list
+      if (typeof refreshSmartNotifications === 'function') {
+        refreshSmartNotifications();
+      }
     }
 
     function renderTable(filter) {
@@ -1421,6 +1426,10 @@
 
       if (document.getElementById('reports-view') && !document.getElementById('reports-view').classList.contains('hidden') && typeof window.renderReportsView === 'function') {
         window.renderReportsView();
+      }
+
+      if (typeof refreshSmartNotifications === 'function') {
+        refreshSmartNotifications();
       }
     }
 
@@ -2146,6 +2155,9 @@
         }
         if (_ahDrawerMemberId && typeof renderAttendanceHistoryDrawer === 'function') {
           renderAttendanceHistoryDrawer();
+        }
+        if (typeof refreshSmartNotifications === 'function') {
+          refreshSmartNotifications();
         }
         if (source === 'modal') {
           window.closeBatchTimingsModal();
@@ -3302,6 +3314,486 @@
       renderAttendanceHistoryDrawer();
     };
 
+    // ── Smart Notification Bell Engine ────────────────────
+    const NOTIF_STORAGE_KEY = 'gympro_read_notifications_v1';
+    let _activeNotifFilter = 'all'; // 'all' | 'action'
+    let _cachedNotifications = [];
+
+    function escapeNotifHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function getNotifTodayKey() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function loadReadNotificationIds(dateKey) {
+      const targetKey = dateKey || getNotifTodayKey();
+      try {
+        const raw = localStorage.getItem(NOTIF_STORAGE_KEY);
+        if (!raw) return new Set();
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.date === targetKey && Array.isArray(parsed.readIds)) {
+          return new Set(parsed.readIds.filter(id => typeof id === 'string'));
+        }
+      } catch (e) { }
+      return new Set();
+    }
+
+    function saveReadNotificationIds(readSet, dateKey) {
+      const targetKey = dateKey || getNotifTodayKey();
+      try {
+        localStorage.setItem(NOTIF_STORAGE_KEY, JSON.stringify({
+          date: targetKey,
+          readIds: Array.from(readSet)
+        }));
+      } catch (e) { }
+    }
+
+    function markNotificationRead(notifId) {
+      if (!notifId) return;
+      const key = getNotifTodayKey();
+      const readSet = loadReadNotificationIds(key);
+      if (!readSet.has(notifId)) {
+        readSet.add(notifId);
+        saveReadNotificationIds(readSet, key);
+      }
+      renderNotificationDropdown();
+    }
+
+    function getMemberJoinDateIso(member) {
+      const raw = member?.startDate || member?.joinDate || member?.joinedDate || member?.createdAt || '';
+      if (!raw) return '';
+      if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(raw.trim())) {
+        return raw.trim().slice(0, 10);
+      }
+      const d = parseAnyDate(raw);
+      if (!d || isNaN(d.getTime())) return '';
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function computeSmartNotifications(nowOverride) {
+      const now = nowOverride instanceof Date ? nowOverride : new Date();
+      const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const todayIsoUtc = now.toISOString().split('T')[0];
+      const members = Array.isArray(allMembers) ? allMembers : [];
+      const timings = getBatchTimings();
+      const readSet = loadReadNotificationIds(todayKey);
+
+      const alerts = [];
+      const blockedQrMemberIds = new Set();
+      const olderExpired = [];
+      let olderDueCount = 0;      // 8..30 days expired (matches Members "Expired" chip)
+      let olderInactiveCount = 0; // >30 days expired (matches Members "Inactive (>30d)" chip)
+      let todayCheckInsCount = 0;
+
+      const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+      for (const m of members) {
+        if (!m) continue;
+        const docId = String(m.id || m.memberId || '').trim();
+        if (!docId) continue;
+        const name = String(m.name || 'Member').trim() || 'Member';
+        const phone = String(m.phone || m.phoneNumber || m.mobile || m.contact || '').trim();
+        const planName = String(m.plan || 'Monthly').trim() || 'Monthly';
+        const planAmount = safeFinite(
+          (typeof resolveMemberPlanAmount === 'function') ? resolveMemberPlanAmount(m) : (m.amount || m.dueAmount || 1500),
+          1500
+        );
+
+        const expRaw = (m.expiryDate && m.planExpiryDate && m.expiryDate !== m.planExpiryDate)
+          ? m.expiryDate
+          : (m.expiryDate || m.planExpiryDate || m.expiry || '');
+        const expDate = expRaw ? parseAnyDate(expRaw) : null;
+        let days = null;
+        let expIso = '';
+        let expLabel = '—';
+        if (expDate && !isNaN(expDate.getTime())) {
+          const expZero = new Date(expDate.getFullYear(), expDate.getMonth(), expDate.getDate());
+          days = Math.round((expZero.getTime() - todayMidnight.getTime()) / 86400000);
+          expIso = `${expDate.getFullYear()}-${String(expDate.getMonth() + 1).padStart(2, '0')}-${String(expDate.getDate()).padStart(2, '0')}`;
+          expLabel = expDate.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+        }
+
+        const statusLower = String(m.status || '').toLowerCase().trim();
+        const isExpired = (days !== null && days < 0) || statusLower === 'expired' || statusLower === 'inactive';
+
+        const datesSet = getMemberAttendanceDatesSet(m);
+        const checkedInToday = datesSet.has(todayIsoUtc) || datesSet.has(todayKey);
+        if (checkedInToday) todayCheckInsCount++;
+
+        // 1. Blocked Expired QR Scan (Urgent, Red) — safe live detection from members/{id} check-in log
+        if (isExpired && checkedInToday) {
+          blockedQrMemberIds.add(docId);
+          const scanDateKey = datesSet.has(todayIsoUtc) ? todayIsoUtc : todayKey;
+          const sessions = getMemberSessionsForDate(m, scanDateKey, timings);
+          const lastSession = sessions.length > 0 ? sessions[sessions.length - 1] : null;
+          const attemptTime = (lastSession && !lastSession.timeUnknown && lastSession.time !== '—') ? lastSession.time : 'today';
+          const sessionTag = sessions.map(s => s.session).join('+') || 'scan';
+          const id = `blocked_qr:${docId}:${todayKey}:${sessionTag}`;
+          alerts.push({
+            id,
+            priority: 0,
+            sortOrder: days !== null ? Math.abs(days) : 0,
+            actionNeeded: true,
+            tone: 'red',
+            icon: '🚫',
+            title: `Blocked QR: ${name}`,
+            subtitle: days !== null && days < 0
+              ? `Expired ${Math.abs(days)}d ago · Attempted at ${attemptTime}`
+              : `Plan expired · Attempted at ${attemptTime}`,
+            unread: !readSet.has(id),
+            memberId: docId,
+            actions: [
+              { key: 'add_fees', label: 'Add Fees', style: 'danger' }
+            ]
+          });
+          continue;
+        }
+
+        // 2. Recently Expired (1–7 days ago) vs Older Expired (>7 days, grouped)
+        if (isExpired && days !== null && days < 0) {
+          const daysAgo = Math.abs(days);
+          if (daysAgo <= 7) {
+            const id = `expired_recent:${docId}:${expIso || daysAgo}`;
+            alerts.push({
+              id,
+              priority: 2,
+              sortOrder: daysAgo,
+              actionNeeded: true,
+              tone: 'red',
+              icon: '⚠️',
+              title: `${name} expired`,
+              subtitle: `${daysAgo === 1 ? 'Expired yesterday' : `Expired ${daysAgo} days ago`} · ${formatRupee(planAmount)}`,
+              unread: !readSet.has(id),
+              memberId: docId,
+              actions: [
+                { key: 'add_fees', label: 'Add Fees', style: 'danger' }
+              ]
+            });
+          } else {
+            olderExpired.push(m);
+            if (days < -30) olderInactiveCount++;
+            else olderDueCount++;
+          }
+          continue;
+        }
+
+        if (isExpired) {
+          olderExpired.push(m);
+          olderDueCount++;
+          continue;
+        }
+
+        // 3. Expiring Soon (0–7 days left; 0–3 days highlighted urgent)
+        if (days !== null && days >= 0 && days <= 7) {
+          const isUrgent = days <= 3;
+          const id = `expiring:${docId}:${expIso}:${isUrgent ? 'u' : 's'}`;
+          alerts.push({
+            id,
+            priority: isUrgent ? 1 : 3,
+            sortOrder: days,
+            actionNeeded: true,
+            tone: 'amber',
+            icon: isUrgent ? '🔥' : '⏳',
+            title: days === 0 ? `${name} expires today` : `${name} expires in ${days}d`,
+            subtitle: `${isUrgent ? 'Urgent renewal · ' : ''}${expLabel} · ${formatRupee(planAmount)}`,
+            unread: !readSet.has(id),
+            memberId: docId,
+            memberName: name,
+            memberPhone: phone,
+            expLabel,
+            planAmount,
+            actions: [
+              { key: 'whatsapp_renew', label: 'WhatsApp', style: 'whatsapp' },
+              { key: 'renew', label: 'Renew', style: 'primary' }
+            ]
+          });
+        }
+
+        // 4. Absent Active Members (7+ days since latest check-in, or join date if no check-in exists yet)
+        if (!checkedInToday) {
+          const sortedDates = Array.from(datesSet)
+            .filter(d => d <= todayIsoUtc || d <= todayKey)
+            .sort()
+            .reverse();
+          const hasCheckIn = sortedDates.length > 0;
+          const lastActivityIso = hasCheckIn ? sortedDates[0] : getMemberJoinDateIso(m);
+          if (lastActivityIso && /^\d{4}-\d{2}-\d{2}$/.test(lastActivityIso)) {
+            const [ay, am, ad] = lastActivityIso.split('-').map(Number);
+            const lastDate = new Date(ay, am - 1, ad);
+            if (!isNaN(lastDate.getTime())) {
+              const daysAbsent = Math.round((todayMidnight.getTime() - lastDate.getTime()) / 86400000);
+              if (daysAbsent >= 7) {
+                const id = `absent:${docId}:${lastActivityIso}`;
+                alerts.push({
+                  id,
+                  priority: 6,
+                  sortOrder: -daysAbsent, // longer absence first
+                  actionNeeded: false,
+                  tone: 'sky',
+                  icon: '👋',
+                  title: `${name} absent ${daysAbsent}d`,
+                  subtitle: hasCheckIn
+                    ? `Last seen ${formatAttendanceShortDateLabel(lastActivityIso)} · ${planName}`
+                    : `Joined ${formatAttendanceShortDateLabel(lastActivityIso)} · No visits yet`,
+                  unread: !readSet.has(id),
+                  memberId: docId,
+                  actions: [
+                    { key: 'whatsapp_miss', label: 'WhatsApp', style: 'whatsapp' },
+                    { key: 'calendar', label: 'Calendar', style: 'neutral' }
+                  ]
+                });
+              }
+            }
+          }
+        }
+      }
+
+      // Grouped Older Expired Summary (>7 days expired -> ONE clean row)
+      if (olderExpired.length > 0) {
+        const subParts = [];
+        if (olderDueCount > 0) subParts.push(`${olderDueCount} expired (8–30d)`);
+        if (olderInactiveCount > 0) subParts.push(`${olderInactiveCount} inactive (>30d)`);
+        const targetFilter = olderDueCount > 0 ? 'due' : 'inactive';
+        const id = `expired_group:${todayKey}`;
+        alerts.push({
+          id,
+          priority: 4,
+          sortOrder: 0,
+          actionNeeded: true,
+          tone: 'red',
+          icon: '📋',
+          title: `${olderExpired.length} expired ${olderExpired.length === 1 ? 'member' : 'members'} pending follow-up`,
+          subtitle: subParts.join(' · ') || 'Review overdue plans in Members',
+          unread: !readSet.has(id),
+          targetFilter,
+          actions: [
+            { key: 'view_expired', label: 'View', style: 'danger' }
+          ]
+        });
+      }
+
+      // 5. Daily Closing Reminder (within 60 mins of batchTimings.eveningEnd, default >= 21:00)
+      const eveningEndMins = timeStrToMinutes(timings.eveningEnd) ?? (22 * 60);
+      const reminderStartMins = eveningEndMins - 60;
+      const nowMins = now.getHours() * 60 + now.getMinutes();
+      if (nowMins >= reminderStartMins) {
+        const todayCollected = typeof total === 'function'
+          ? total(getMergedTodayTransactions(allTransactions, members))
+          : 0;
+        const id = `daily_closing:${todayKey}`;
+        alerts.push({
+          id,
+          priority: 5,
+          sortOrder: 0,
+          actionNeeded: false,
+          tone: 'green',
+          icon: '📊',
+          title: 'Daily summary ready',
+          subtitle: `${todayCheckInsCount} ${todayCheckInsCount === 1 ? 'check-in' : 'check-ins'}, ${formatRupee(todayCollected)} collected today`,
+          unread: !readSet.has(id),
+          actions: [
+            { key: 'send_report', label: 'Send Report', style: 'whatsapp' }
+          ]
+        });
+      }
+
+      alerts.sort((a, b) => (a.priority - b.priority) || (a.sortOrder - b.sortOrder) || a.title.localeCompare(b.title));
+      return alerts;
+    }
+    window.computeSmartNotifications = computeSmartNotifications;
+
+    function renderNotificationDropdown() {
+      const badgeEl = document.getElementById('notification-count-badge');
+      const unreadPillEl = document.getElementById('notif-unread-pill');
+      const markAllBtn = document.getElementById('notif-mark-all-btn');
+      const countAllEl = document.getElementById('notif-count-all');
+      const countActionEl = document.getElementById('notif-count-action');
+      const filterAllBtn = document.getElementById('notif-filter-all');
+      const filterActionBtn = document.getElementById('notif-filter-action');
+      const listEl = document.getElementById('notif-list');
+
+      const allAlerts = _cachedNotifications;
+      const actionAlerts = allAlerts.filter(a => a.actionNeeded);
+      const unreadCount = allAlerts.filter(a => a.unread).length;
+
+      if (badgeEl) {
+        if (unreadCount > 0) {
+          badgeEl.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
+          badgeEl.classList.remove('hidden');
+        } else {
+          badgeEl.textContent = '0';
+          badgeEl.classList.add('hidden');
+        }
+      }
+
+      if (unreadPillEl) {
+        if (unreadCount > 0) {
+          unreadPillEl.textContent = `${unreadCount} unread`;
+          unreadPillEl.classList.remove('hidden');
+        } else {
+          unreadPillEl.classList.add('hidden');
+        }
+      }
+
+      if (markAllBtn) {
+        markAllBtn.disabled = unreadCount === 0;
+      }
+
+      if (countAllEl) countAllEl.textContent = String(allAlerts.length);
+      if (countActionEl) countActionEl.textContent = String(actionAlerts.length);
+      if (filterAllBtn) filterAllBtn.classList.toggle('is-active', _activeNotifFilter === 'all');
+      if (filterActionBtn) filterActionBtn.classList.toggle('is-active', _activeNotifFilter === 'action');
+
+      if (!listEl) return;
+      const visibleAlerts = _activeNotifFilter === 'action' ? actionAlerts : allAlerts;
+
+      if (visibleAlerts.length === 0) {
+        listEl.innerHTML = `
+          <div class="notif-empty">
+            <div class="notif-empty-icon">✓</div>
+            <p class="notif-empty-title">All caught up!</p>
+            <p class="notif-empty-sub">${_activeNotifFilter === 'action' ? 'No urgent actions right now.' : 'No alerts need your attention.'}</p>
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = visibleAlerts.map(item => {
+        const toneCls = item.tone === 'red'
+          ? 'notif-icon-red'
+          : (item.tone === 'amber' ? 'notif-icon-amber' : (item.tone === 'sky' ? 'notif-icon-sky' : 'notif-icon-green'));
+        const safeId = escapeNotifHtml(item.id);
+        const actionsHtml = (item.actions || []).map(act => {
+          const styleCls = act.style === 'danger'
+            ? 'notif-act-danger'
+            : (act.style === 'whatsapp' ? 'notif-act-whatsapp' : (act.style === 'neutral' ? 'notif-act-neutral' : 'notif-act-primary'));
+          return `<button type="button" class="notif-act-btn ${styleCls}" onclick="window.handleNotificationAction('${safeId}', '${escapeNotifHtml(act.key)}')">${escapeNotifHtml(act.label)}</button>`;
+        }).join('');
+
+        return `
+          <div class="notif-row ${item.unread ? 'is-unread' : ''}">
+            <div class="notif-icon ${toneCls}">${item.icon}</div>
+            <div class="notif-content">
+              <div class="notif-row-top">
+                <p class="notif-row-title" title="${escapeNotifHtml(item.title)}">${escapeNotifHtml(item.title)}</p>
+                ${item.unread ? '<span class="notif-unread-dot" aria-label="Unread"></span>' : ''}
+              </div>
+              <p class="notif-row-sub" title="${escapeNotifHtml(item.subtitle)}">${escapeNotifHtml(item.subtitle)}</p>
+              ${actionsHtml ? `<div class="notif-row-actions">${actionsHtml}</div>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function refreshSmartNotifications(nowOverride) {
+      _cachedNotifications = computeSmartNotifications(nowOverride);
+      renderNotificationDropdown();
+    }
+    window.refreshSmartNotifications = refreshSmartNotifications;
+
+    window.toggleNotificationDropdown = function (event) {
+      if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+      const dropdown = document.getElementById('notification-dropdown');
+      const bellBtn = document.getElementById('notification-bell-btn');
+      if (!dropdown) return;
+      const isHidden = dropdown.classList.contains('hidden');
+      if (isHidden) {
+        refreshSmartNotifications();
+        dropdown.classList.remove('hidden');
+        if (bellBtn) bellBtn.setAttribute('aria-expanded', 'true');
+      } else {
+        window.closeNotificationDropdown();
+      }
+    };
+
+    window.closeNotificationDropdown = function () {
+      const dropdown = document.getElementById('notification-dropdown');
+      const bellBtn = document.getElementById('notification-bell-btn');
+      if (dropdown) dropdown.classList.add('hidden');
+      if (bellBtn) bellBtn.setAttribute('aria-expanded', 'false');
+    };
+
+    window.setNotificationFilter = function (filter) {
+      _activeNotifFilter = filter === 'action' ? 'action' : 'all';
+      renderNotificationDropdown();
+    };
+
+    window.markAllNotificationsRead = function () {
+      const key = getNotifTodayKey();
+      const readSet = loadReadNotificationIds(key);
+      _cachedNotifications.forEach(item => {
+        readSet.add(item.id);
+        item.unread = false;
+      });
+      saveReadNotificationIds(readSet, key);
+      renderNotificationDropdown();
+    };
+
+    window.handleNotificationAction = function (notifId, actionKey) {
+      const item = _cachedNotifications.find(n => n.id === notifId);
+      if (item) {
+        item.unread = false;
+        markNotificationRead(item.id);
+      }
+      window.closeNotificationDropdown();
+      if (!item) return;
+
+      if (actionKey === 'add_fees' || actionKey === 'renew') {
+        if (typeof window.openMemberRenewDrawer === 'function') {
+          window.openMemberRenewDrawer(item.memberId);
+        }
+      } else if (actionKey === 'whatsapp_renew') {
+        if (typeof window.sendWhatsAppReminder === 'function') {
+          window.sendWhatsAppReminder(item.memberName, item.memberPhone, item.expLabel, item.planAmount);
+        }
+      } else if (actionKey === 'whatsapp_miss') {
+        if (typeof window.sendMissedReminderWhatsApp === 'function') {
+          window.sendMissedReminderWhatsApp(item.memberId);
+        }
+      } else if (actionKey === 'calendar') {
+        if (typeof window.openAttendanceHistoryDrawer === 'function') {
+          window.openAttendanceHistoryDrawer(item.memberId);
+        }
+      } else if (actionKey === 'view_expired') {
+        if (typeof switchView === 'function') {
+          switchView('members', true);
+        }
+        if (typeof window.filterMembersByStatus === 'function') {
+          window.filterMembersByStatus(item.targetFilter || 'due');
+        }
+      } else if (actionKey === 'send_report') {
+        if (typeof window.sendDailyReportToOwner === 'function') {
+          window.sendDailyReportToOwner();
+        }
+      }
+    };
+
+    // Close notification dropdown on outside click
+    document.addEventListener('click', function (e) {
+      const wrap = document.getElementById('notif-bell-wrap');
+      const dropdown = document.getElementById('notification-dropdown');
+      if (!dropdown || dropdown.classList.contains('hidden')) return;
+      if (wrap && !wrap.contains(e.target)) {
+        window.closeNotificationDropdown();
+      }
+    });
+
+    // Keep Daily Closing Reminder timely (re-check once per minute)
+    setInterval(() => {
+      if (typeof refreshSmartNotifications === 'function') {
+        refreshSmartNotifications();
+      }
+    }, 60000);
+
     window.toggleNotYetSection = function () {
       const content = document.getElementById('att-out-content');
       const chevron = document.getElementById('att-out-chevron');
@@ -3606,9 +4098,12 @@
       printWindow.document.close();
     };
 
-    // Close QR / Batch Timings modal / Attendance drawer on Escape key
+    // Close QR / Batch Timings modal / Attendance drawer / Notification dropdown on Escape key
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') {
+        if (typeof window.closeNotificationDropdown === 'function') {
+          window.closeNotificationDropdown();
+        }
         const ahDrawer = document.getElementById('attendanceHistoryDrawer');
         if (ahDrawer && !ahDrawer.classList.contains('hidden')) {
           window.closeAttendanceHistoryDrawer();
@@ -5635,6 +6130,9 @@
       syncSidebarProfile(gymProfile);
       if (typeof updateTodayAttendanceTable === 'function' && Array.isArray(allMembers) && allMembers.length > 0) {
         updateTodayAttendanceTable(allMembers);
+      }
+      if (typeof refreshSmartNotifications === 'function') {
+        refreshSmartNotifications();
       }
     }
     window.updateGymProfileState = updateGymProfileState;
